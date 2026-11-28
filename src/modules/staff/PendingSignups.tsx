@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Check, X, UserRoundPlus } from "lucide-react";
 import { ALL_ROLES, type Row } from "@/core/schema/types";
 import { getEntity } from "@/core/schema/registry";
-import { getStore } from "@/core/data";
+import { getStore, getSupabaseClient } from "@/core/data";
 import { useAuth, useUser } from "@/core/auth/AuthProvider";
 import { canUpdate } from "@/core/auth/access";
 import { formatDateTime, calendarTodayISO } from "@/core/format";
@@ -49,22 +49,31 @@ export function PendingSignups() {
     if (!form.business_unit_id) return toast("Choose a business unit", "error");
     setBusy(true);
     try {
-      const store = getStore();
-      const staff = await store.create("staff", {
-        name: approving.name,
-        phone: approving.phone ?? null,
-        email: approving.email ?? null,
-        role: form.role,
-        business_unit_id: form.business_unit_id,
-        designation: form.designation || null,
-        active: true,
-        joined_on: calendarTodayISO(),
-        auth_user_id: approving.auth_user_id ?? null,
-        notes: `Self sign-up approved ${calendarTodayISO()}`,
-        created_by: me,
-      });
-      await store.update("signup-requests", approving.id, { status: "Approved", decided_by: me, decided_at: new Date().toISOString(), business_unit_id: form.business_unit_id, designation: form.designation || null });
-      toast(`${approving.name} approved — they can sign in now (${staff.role})`);
+      const client = getSupabaseClient();
+      let roleNote = form.role;
+      if (client) {
+        // Live: one database step links an existing Employees record (same email / phone) or makes one.
+        const { error } = await client.rpc("approve_signup", { p_req: approving.id, p_role: form.role, p_unit: form.business_unit_id, p_designation: form.designation || null });
+        if (error) throw new Error(error.message);
+      } else {
+        const store = getStore();
+        const staff = await store.create("staff", {
+          name: approving.name,
+          phone: approving.phone ?? null,
+          email: approving.email ?? null,
+          role: form.role,
+          business_unit_id: form.business_unit_id,
+          designation: form.designation || null,
+          active: true,
+          joined_on: calendarTodayISO(),
+          auth_user_id: approving.auth_user_id ?? null,
+          notes: `Self sign-up approved ${calendarTodayISO()}`,
+          created_by: me,
+        });
+        roleNote = String(staff.role);
+        await store.update("signup-requests", approving.id, { status: "Approved", decided_by: me, decided_at: new Date().toISOString(), business_unit_id: form.business_unit_id, designation: form.designation || null });
+      }
+      toast(`${approving.name} approved — they can sign in now (${roleNote})`);
       setApproving(null);
       await reload();
     } catch (e) {
