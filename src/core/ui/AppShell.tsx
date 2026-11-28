@@ -112,6 +112,7 @@ export function useMenu(): { dept: Department; modules: ModuleDef[] }[] {
           if (m.key === "assign-tasks") return !!user.post || supervisor || taskManager;
           if (m.key === "leads" || m.key === "pipeline" || m.key === "campaign-pipelines" || m.key === "meta-report") return canSeeLeads(user, salesSeat);
           if (m.key === "meta-sheet") return !!user.post;
+          if (m.key === "salaries") return !!user.post || user.role === "owner";
           return (dept.adminOnly ? adminModuleVisible(m, user) : moduleVisible(m, user, supervisor)) && moduleHref(m);
         });
         const shared = SHARED_PAGES.filter((p) => p.id === "room-chart" && roomChart.depts.includes(dept.id) && !dept.modules.some((m) => m.key === p.id)).map((p) => ({ key: p.id, label: p.title, href: p.href }) as ModuleDef);

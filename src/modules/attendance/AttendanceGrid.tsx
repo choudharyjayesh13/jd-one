@@ -9,7 +9,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { getStore } from "@/core/data";
-import { currentMonth, formatDate, formatMonth, monthRange, calendarTodayISO } from "@/core/format";
+import { currentMonth, formatDate, formatMoney, formatMonth, monthRange, calendarTodayISO } from "@/core/format";
+import { computeSalaries } from "@/modules/salaries/compute";
 import { useUser } from "@/core/auth/AuthProvider";
 import { listHref } from "@/core/routes";
 import { Field, Input, Select, Textarea } from "@/core/ui/Input";
@@ -40,6 +41,15 @@ export function AttendanceGrid() {
   const hqStaff = unit && !hqIds.has(unit) ? allStaff.filter((s) => hqIds.has(String(s.business_unit_id ?? ""))) : [];
   const hqName = String(units.find((u) => hqIds.has(String(u.id)))?.name ?? "JD Group HQ");
   const { rows: entries, reload } = useList("attendance", { range: { date: { gte: start, lte: end } } });
+  // Chairman / Director: salary earned so far beside each person, updated as days are marked.
+  const showPay = !!user.post || user.role === "owner";
+  const { rows: pays } = useList(showPay ? "staff-pay" : null);
+  const { rows: salaryPaid } = useList(showPay ? "salary-payments" : null, { filter: { salary_month: month } });
+  const earnedBy = useMemo(() => {
+    const m = new Map<string, { earned: number; salary: number }>();
+    if (showPay) for (const l of computeSalaries(month, allStaff, pays, entries, salaryPaid).lines) m.set(String(l.staff.id), { earned: l.earned, salary: l.salary });
+    return m;
+  }, [showPay, month, allStaff, pays, entries, salaryPaid]);
   const today = calendarTodayISO();
 
   const byKey = useMemo(() => new Map(entries.map((e) => [`${e.staff_id}|${e.date}`, e])), [entries]);
@@ -119,6 +129,7 @@ export function AttendanceGrid() {
                   </th>
                 ))}
                 <th className="px-2 py-2 text-center font-semibold text-slate-600">P/A/H/L/O</th>
+                {showPay && <th className="whitespace-nowrap px-3 py-2 text-right font-semibold text-slate-600">Salary so far</th>}
               </tr>
             </thead>
             <tbody>
@@ -127,7 +138,7 @@ export function AttendanceGrid() {
                   return (
                     <tr key="hq-head" className="border-t-2 border-line bg-slate-50">
                       <td className="sticky left-0 z-10 bg-slate-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">{hqName}</td>
-                      <td colSpan={days + 1} />
+                      <td colSpan={days + 1 + (showPay ? 1 : 0)} />
                     </tr>
                   );
                 const t = totals(s.id);
@@ -147,12 +158,23 @@ export function AttendanceGrid() {
                     <td className="whitespace-nowrap px-2 text-center tabular-nums text-slate-600">
                       {t.P}/{t.A}/{t.H}/{t.L}/{t.O}
                     </td>
+                    {showPay && (
+                      <td className="whitespace-nowrap px-3 text-right tabular-nums">
+                        {earnedBy.get(String(s.id))?.salary ? (
+                          <Link href="/salaries/" className="font-semibold text-navy hover:underline">
+                            {formatMoney(earnedBy.get(String(s.id))?.earned ?? 0)}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-slate-400">no salary set</span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
               {staff.length === 0 && hqStaff.length === 0 && (
                 <tr>
-                  <td colSpan={days + 2} className="px-3 py-6 text-center text-slate-500">
+                  <td colSpan={days + 2 + (showPay ? 1 : 0)} className="px-3 py-6 text-center text-slate-500">
                     No active staff{unit ? " in this unit" : ""}. Add them under Staff.
                   </td>
                 </tr>
