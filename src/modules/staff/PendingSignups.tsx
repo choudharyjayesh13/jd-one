@@ -19,6 +19,8 @@ import { RelationSelect } from "@/core/ui/RelationSelect";
 import { useList } from "@/core/ui/hooks";
 import { useToast } from "@/core/ui/Toast";
 
+const ROLE_LABEL: Record<string, string> = { staff: "Staff", manager: "Manager", hr: "HR", accounts: "Accounts", finance: "Finance", marketing: "Sales & marketing", owner: "Owner (full access)" };
+
 export function PendingSignups() {
   const user = useUser();
   const { mode } = useAuth();
@@ -40,7 +42,7 @@ export function PendingSignups() {
   const me = (user.staff?.id as string | undefined) ?? null;
 
   const openApprove = (r: Row) => {
-    setForm({ role: "staff", business_unit_id: String(r.business_unit_id ?? ""), designation: String(r.designation ?? "") });
+    setForm({ role: "staff", business_unit_id: String(r.business_unit_id ?? user.unitId ?? ""), designation: String(r.designation ?? "") });
     setApproving(r);
   };
 
@@ -137,11 +139,11 @@ export function PendingSignups() {
 
       <Dialog open={Boolean(approving)} onClose={() => setApproving(null)} title={`Approve ${String(approving?.name ?? "")}`}>
         <div className="space-y-3">
-          <Field label="Role" required>
+          <Field label="Access" required help="Most people are Staff. Their department access can be changed later in Team access.">
             <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
               {ALL_ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {r}
+                  {ROLE_LABEL[r] ?? r}
                 </option>
               ))}
             </Select>
@@ -152,13 +154,13 @@ export function PendingSignups() {
           <Field label="Designation">
             <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} placeholder="Front office, Chef…" />
           </Field>
-          <p className="text-xs text-slate-500">A staff record is created with today as joining date, linked to their login. They get full access for the role.</p>
+          <p className="text-xs text-slate-500">They are added to Employees with today as joining date and can sign in straight away. If Employees already has them (same phone or email), that record is used – no duplicate.</p>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setApproving(null)} disabled={busy}>
               Cancel
             </Button>
             <Button icon={UserRoundPlus} loading={busy} onClick={() => void approve()}>
-              Approve & create staff
+              Approve
             </Button>
           </div>
         </div>
