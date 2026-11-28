@@ -100,7 +100,13 @@ export function useIsSalesSeat(user: AuthUser): boolean {
   return yes;
 }
 
-/** Leads, Sales pipeline and the Meta campaigns report: Sales seats, Chairman, Director, owner. */
-export function canSeeLeads(user: AuthUser, salesSeat: boolean): boolean {
-  return !!user.post || salesSeat || user.role === "owner";
+/** Modules that open leads. Giving any of them in Admin → Team access lets that person see leads
+ * (View) or work on them (Edit / Manage); the database checks the same (jdone.can_see_leads / can_edit_leads). */
+export const LEAD_MODULES = ["leads", "pipeline", "campaign-pipelines", "meta-report"] as const;
+
+/** Leads, Campaign pipelines, Sales pipeline, Meta campaigns: Chairman, Director, owner, Sales seats, or given in Team access. */
+export function canSeeLeads(user: AuthUser, salesSeat: boolean, key?: string): boolean {
+  if (user.post || salesSeat || user.role === "owner") return true;
+  const keys = key ? [key] : LEAD_MODULES;
+  return keys.some((k) => (moduleLevel(k) ?? 0) > 0);
 }

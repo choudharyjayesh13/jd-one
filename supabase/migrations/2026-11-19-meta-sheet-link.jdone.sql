@@ -313,3 +313,21 @@ revoke all on function jdone.sheet_config(text, jsonb) from public;
 revoke all on function jdone.set_sheet_tab(text, boolean) from public;
 grant execute on function jdone.sheet_config(text, jsonb) to anon, authenticated;
 grant execute on function jdone.set_sheet_tab(text, boolean) to authenticated;
+
+-- 8. (28 Nov) Leads also open to anyone given Leads / Campaign pipelines / Sales pipeline / Meta campaigns in
+--    Admin → Team access: View = see, Edit or Manage = work on them.
+create or replace function jdone.leads_access_level() returns int
+language sql stable security definer set search_path to jdone, public as $$
+  select coalesce(max(sa.level), 0)::int from jdone.staff_access sa join jdone.staff s on s.id = sa.staff_id
+   where s.auth_user_id = auth.uid() and s.active and sa.module in ('leads', 'pipeline', 'campaign-pipelines', 'meta-report')
+$$;
+create or replace function jdone.can_see_leads() returns boolean
+language sql stable security definer set search_path to jdone, public as $$
+  select jdone.is_staff() and (jdone.is_owner() or jdone.is_chairman() or jdone.is_sales() or jdone.leads_access_level() >= 1)
+$$;
+create or replace function jdone.can_edit_leads() returns boolean
+language sql stable security definer set search_path to jdone, public as $$
+  select jdone.is_staff() and (jdone.is_owner() or jdone.is_chairman() or jdone.is_sales() or jdone.leads_access_level() >= 2)
+$$;
+alter policy "staff insert" on jdone.leads with check (jdone.can_edit_leads());
+alter policy "staff update" on jdone.leads using (jdone.can_see_leads()) with check (jdone.can_edit_leads());
