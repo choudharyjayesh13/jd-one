@@ -29,6 +29,7 @@ import { shiftsForDay } from "@/modules/home/Roster";
 import { greeting } from "@/core/ui/Welcome";
 import { TIMEZONE } from "@/core/format";
 import { ATTENDANCE_LABELS } from "@/modules/attendance/entity";
+import { SalaryStrip } from "@/modules/salaries/SalaryStrip";
 import { isOpenTicket } from "@/modules/tickets/entity";
 import { computeScoreboard, loadScoreboardData, medal, type ScoreRow } from "@/modules/scoreboard/compute";
 
@@ -277,6 +278,8 @@ export function MyDay() {
           </div>
         </section>
       )}
+
+      {(user.post || user.role === "owner") && <SalaryStrip />}
 
       {/* Daily task sheet */}
       <section className="overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
