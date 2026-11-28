@@ -41,7 +41,8 @@ export function computeSalaries(month: string, staff: Row[], pays: Row[], attend
   for (const s of staff) {
     const left = String(s.left_on ?? "");
     const joined = String(s.joined_on ?? "");
-    const worksThisMonth = (s.active || (left && left >= start)) && (!joined || joined <= end);
+    // Only people in the company now; anyone removed or gone is left out of the sheet.
+    const worksThisMonth = s.active === true && (!joined || joined <= end);
     if (!worksThisMonth) continue;
     const pay = pays.find((p) => p.staff_id === s.id);
     const salary = Number(pay?.fixed_salary ?? pay?.monthly_salary ?? s.salary ?? 0) || 0;
