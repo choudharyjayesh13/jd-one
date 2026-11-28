@@ -20,7 +20,7 @@ export const staff = defineEntity({
   fields: [
     { name: "name", label: "Name", type: "text", required: true },
     { name: "phone", label: "Phone", type: "phone" },
-    { name: "email", label: "Email", type: "email", help: "Same email as their app login (shared mode)" },
+    { name: "email", label: "Email", type: "email", help: "The email they sign in with. If they already made an app account with it, the login links by itself." },
     { name: "role", label: "Role", type: "select", options: STAFF_ROLES, required: true, default: "staff" },
     { name: "business_unit_id", label: "Business unit", type: "relation", entity: "business-units", required: true },
     { name: "designation", label: "Designation", type: "text", placeholder: "Front office, Chef…" },
