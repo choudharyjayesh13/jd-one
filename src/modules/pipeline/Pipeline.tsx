@@ -25,6 +25,20 @@ const TONE: Record<string, string> = { Overdue: "bg-rose-100 text-rose-700", Tod
 const QTONE: Record<string, string> = { Hot: "bg-rose-500 text-white", Warm: "bg-amber-400 text-white", Cold: "bg-sky-200 text-sky-800", Unqualified: "bg-slate-200 text-slate-600" };
 const APPROVERS = ["owner", "manager"];
 
+/** Names the sheet or WhatsApp import puts in when the guest gave none; the greeting skips them. */
+const PLACEHOLDER_NAME = /^(meta lead|whatsapp\b|unknown$|new room$|\W*$)/i;
+
+/** First WhatsApp message to a lead: greeting with the guest's name and the package they picked on the form. */
+function waGreeting(l: Row): string {
+  const name = String(l.name ?? "").replace(/\s+/g, " ").trim();
+  const pkg = String(l.form_package ?? "").trim();
+  return [
+    `Hello${name && !PLACEHOLDER_NAME.test(name) ? ` ${name}` : ""}, greetings from The Udaisarovar, Udaipur! 🙏`,
+    pkg ? `Thank you for your interest in our ${pkg} package.` : "Thank you for your enquiry.",
+    "We are contacting you from The Udaisarovar. How can we help you?",
+  ].join("\n\n");
+}
+
 export function Pipeline({ campaign = "" }: { campaign?: string }) {
   const user = useUser();
   const { toast } = useToast();
@@ -126,7 +140,7 @@ export function Pipeline({ campaign = "" }: { campaign?: string }) {
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {p.length === 10 && <a href={`tel:+91${p}`} className="flex items-center gap-1 rounded-lg bg-navy px-2 py-1 text-[11px] font-semibold text-white"><Phone className="h-3 w-3" />Call</a>}
-          {p.length === 10 && <a href={`https://wa.me/91${p}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white"><MessageCircle className="h-3 w-3" />WhatsApp</a>}
+          {p.length === 10 && <a href={`https://wa.me/91${p}?text=${encodeURIComponent(waGreeting(l))}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white"><MessageCircle className="h-3 w-3" />WhatsApp</a>}
           <button type="button" onClick={() => (openFu === l.id ? setOpenFu(null) : startFu(l))} className="flex items-center gap-1 rounded-lg bg-amber-500 px-2 py-1 text-[11px] font-semibold text-white"><CalendarClock className="h-3 w-3" />Follow-up</button>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
