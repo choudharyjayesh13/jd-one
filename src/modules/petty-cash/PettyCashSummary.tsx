@@ -4,6 +4,9 @@ import { currentMonth, formatMoney, monthRange } from "@/core/format";
 import { useUser } from "@/core/auth/AuthProvider";
 import { Stat } from "@/core/ui/Card";
 import { useList } from "@/core/ui/hooks";
+import { canCreate } from "@/core/auth/access";
+import { getEntity } from "@/core/schema/registry";
+import { BulkCashOutButton } from "./BulkCashOut";
 
 export function PettyCashSummary() {
   const user = useUser();
@@ -19,12 +22,20 @@ export function PettyCashSummary() {
   const perUnit = units
     .map((u) => ({ name: String(u.name), bal: rows.filter((r) => r.business_unit_id === u.id).reduce((s, r) => s + signed(r), 0) }))
     .filter((u) => u.bal !== 0);
+  const canAdd = canCreate(user.role, getEntity("petty-cash"));
   return (
+    <>
+    {canAdd && (
+      <div className="mb-3 flex justify-end">
+        <BulkCashOutButton />
+      </div>
+    )}
     <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
       <Stat label="Cash in hand" value={formatMoney(balance)} tone={balance < 0 ? "bad" : "good"} hint={perUnit.length > 1 ? perUnit.map((u) => `${u.name}: ${formatMoney(u.bal)}`).join(" · ") : undefined} />
       <Stat label="Spent this month" value={formatMoney(spent)} />
       <Stat label="Received this month" value={formatMoney(received)} />
       <Stat label="Entries this month" value={month.length} />
     </div>
+    </>
   );
 }
