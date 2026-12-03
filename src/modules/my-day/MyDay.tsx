@@ -145,7 +145,8 @@ export function MyDay() {
   const day = shiftsForDay(profile, rosterRows[0] ?? null);
   const shifts = { s1: day.s1, s2: day.s2 };
   // Today's timings (roster first, then the usual ones) drive the "now" phase as well.
-  const phase = phaseAt({ ...profile, shift1_start: day.s1[0], shift1_end: day.s1[1], shift2_start: day.s2[0], shift2_end: day.s2[1] } as Row, now);
+  // A full shift (no break) has no Shift 2: the day ends with Shift 1.
+  const phase = phaseAt({ ...profile, shift1_start: day.s1[0], shift1_end: day.s1[1], shift2_start: day.single ? day.s1[1] : day.s2[0], shift2_end: day.single ? day.s1[1] : day.s2[1] } as Row, now);
   const rest = activeRest(rests, now);
   const restBy = rest ? String(allStaff.find((x) => x.id === rest.assigned_by)?.name ?? "your leader") : "";
 
@@ -253,9 +254,11 @@ export function MyDay() {
               <span className="text-navy">
                 Shift 1 · <b className="font-medium">{pretty(shifts.s1[0])} – {pretty(shifts.s1[1])}</b>
               </span>
-              <span className="text-navy">
-                Shift 2 · <b className="font-medium">{pretty(shifts.s2[0])} – {pretty(shifts.s2[1])}</b>
-              </span>
+              {!day.single && (
+                <span className="text-navy">
+                  Shift 2 · <b className="font-medium">{pretty(shifts.s2[0])} – {pretty(shifts.s2[1])}</b>
+                </span>
+              )}
             </>
           )}
           {day.changed && !day.off && <span className="text-xs text-[#9a7128]">changed in the roster for today</span>}
@@ -291,20 +294,22 @@ export function MyDay() {
             <p className="text-xs text-slate-500">Your day every day — complete each job with a photo. Rest time is only for those who did Shift 1 well: on time, IN &amp; OUT marked, every Shift 1 job done.</p>
           </div>
           <span className="rounded-full bg-navy px-3 py-1 text-xs font-semibold text-white">
-            {phase === "before" ? `Day starts ${pretty(shifts.s1[0])}` : phase === "shift1" ? "Now: Shift 1" : phase === "break" ? "Now: 1-hour break (bath & personal work)" : phase === "shift2" ? "Now: Shift 2" : "Day finished"}
+            {phase === "before" ? `Day starts ${pretty(shifts.s1[0])}` : phase === "shift1" ? "Now: Shift 1" : phase === "break" ? "Now: break (bath & personal work)" : phase === "shift2" ? "Now: Shift 2" : "Day finished"}
           </span>
         </header>
         <div className="grid gap-3 p-5 sm:p-6 md:grid-cols-3">
           {[
-            { key: "s1", title: `Shift 1 · ${pretty(shifts.s1[0])} – ${pretty(shifts.s1[1])}`, active: phase === "shift1", items: open.concat(tasks.filter((t) => t.status === "Done" && t.due === today)).filter((t) => t.due === today && (!String(t.routine_key ?? "").split("|")[0] || String(t.routine_key).split("|")[0] < shifts.s1[1])) },
+            { key: "s1", title: `${day.single ? "Full shift" : "Shift 1"} · ${pretty(shifts.s1[0])} – ${pretty(shifts.s1[1])}`, active: phase === "shift1", items: open.concat(tasks.filter((t) => t.status === "Done" && t.due === today)).filter((t) => t.due === today && (!String(t.routine_key ?? "").split("|")[0] || String(t.routine_key).split("|")[0] < shifts.s1[1])) },
             { key: "br", title: `Break · ${pretty(shifts.s1[1])} – ${pretty(shifts.s2[0])}`, active: phase === "break", items: [] as Row[] },
             { key: "s2", title: `Shift 2 · ${pretty(shifts.s2[0])} – ${pretty(shifts.s2[1])}`, active: phase === "shift2", items: open.concat(tasks.filter((t) => t.status === "Done" && t.due === today)).filter((t) => t.due === today && String(t.routine_key ?? "").split("|")[0] >= shifts.s1[1]) },
-          ].map((b) => (
-            <div key={b.key} className={cn("rounded-2xl border-2 p-4", b.active ? "border-gold bg-gold/5" : "border-line", b.key === "br" && "bg-emerald-50/60")}>
+          ]
+            .filter((b) => !day.single || b.key === "s1")
+            .map((b) => (
+            <div key={b.key} className={cn("rounded-2xl border-2 p-4", day.single && "md:col-span-3", b.active ? "border-gold bg-gold/5" : "border-line", b.key === "br" && "bg-emerald-50/60")}>
               <div className="mb-3 flex items-center justify-between text-sm font-semibold text-navy">{b.title}{b.active && <span className="rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold text-navy">NOW</span>}</div>
               {b.key === "br" ? (
                 <div className="space-y-2 text-sm text-emerald-800">
-                  <p>1 hour for bathing, lunch and personal work. Extra rest only if Shift 1 was done well (on time, IN &amp; OUT marked, all jobs done).</p>
+                  <p>Break for bathing, lunch and personal work. Extra rest only if Shift 1 was done well (on time, IN &amp; OUT marked, all jobs done).</p>
                   {rests.map((r) => <p key={r.id} className="rounded-lg bg-white px-3 py-2 text-xs">Extra rest {pretty(String(r.start_time))}–{pretty(String(r.end_time))}{r.note ? ` · ${r.note}` : ""}</p>)}
                 </div>
               ) : b.items.length === 0 ? (

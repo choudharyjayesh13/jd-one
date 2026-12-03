@@ -10,7 +10,7 @@ import { addDays, calendarTodayISO } from "@/core/format";
 import { useList } from "@/core/ui/hooks";
 import { cn } from "@/core/ui/cn";
 import { leaveOn } from "@/modules/leave/entity";
-import { dayName, onRoster, shiftsForDay, shortTime } from "@/modules/home/Roster";
+import { dayName, onRoster, shiftText, shiftsForDay, shortTime } from "@/modules/home/Roster";
 
 const DAYS = 30;
 
@@ -63,7 +63,8 @@ export function MyShifts({ me, profile }: { me: string | null; profile: Row }) {
                 <span className="font-medium text-slate-600">Day off</span>
               ) : (
                 <span className="font-medium text-navy">
-                  {shortTime(sh.s1[0])}–{shortTime(sh.s1[1])} · {shortTime(sh.s2[0])}–{shortTime(sh.s2[1])}
+                  {shiftText(sh, shortTime)}
+                  <span className="ml-1.5 text-[10px] font-normal uppercase tracking-[0.12em] text-slate-400">{sh.single ? "Full" : "Break"}</span>
                 </span>
               )}
               {row?.note ? <span className="block text-xs text-slate-500">{String(row.note)}</span> : null}

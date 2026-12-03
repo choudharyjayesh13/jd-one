@@ -52,13 +52,36 @@ const clock = (t: string) => t.slice(0, 5);
 
 /* ---------- shifts ---------- */
 /** The shifts a person works on `date`: the roster entry if there is one, else their usual shifts. */
-export function shiftsForDay(staff: Row | null | undefined, roster: Row | null | undefined) {
+export function shiftsForDay(staff: Row | null | undefined, roster: Row | null | undefined): { off: boolean; changed: boolean; single: boolean; s1: [string, string]; s2: [string, string] } {
   const usual = shiftsOf(staff);
-  if (!roster) return { off: false, changed: false, ...usual };
-  if (roster.off) return { off: true, changed: true, ...usual };
+  if (!roster) return { off: false, changed: false, single: false, ...usual };
+  if (roster.off) return { off: true, changed: true, single: false, ...usual };
   const r = shiftsOf({ ...staff, ...Object.fromEntries(["shift1_start", "shift1_end", "shift2_start", "shift2_end"].map((k) => [k, roster[k] || staff?.[k]])) } as Row);
-  return { off: false, changed: true, ...r };
+  // A full shift (one block, no break) is saved with Shift 1 only.
+  const single = !!roster.shift1_start && !roster.shift2_start;
+  return { off: false, changed: true, single, s1: r.s1, s2: single ? ["", ""] : r.s2 };
 }
+
+/** "7:00–15:00" or "7:00–11:00 · 13:00–17:00". */
+export const shiftText = (sh: { single: boolean; s1: readonly string[]; s2: readonly string[] }, f: (t: string) => string = (t) => t.slice(0, 5)) =>
+  sh.single ? `${f(sh.s1[0])}–${f(sh.s1[1])}` : `${f(sh.s1[0])}–${f(sh.s1[1])} · ${f(sh.s2[0])}–${f(sh.s2[1])}`;
+
+/** "07:00" + hours → "15:00" (wraps past midnight). */
+const plusHours = (t: string, h: number) => {
+  if (!/^\d{1,2}:\d{2}$/.test(t)) return "";
+  const m = (mins(t) + h * 60 + 24 * 60) % (24 * 60);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
+/** Standard JD shift: 8 working hours; a break shift adds a 2-hour break in the middle (8 + 2). */
+const FULL_HOURS = 8;
+const BREAK_HOURS = 2;
+const fullFrom = (start: string) => ({ s1a: start, s1b: plusHours(start, FULL_HOURS), s2a: "", s2b: "" });
+const breakFrom = (start: string) => {
+  const s1b = plusHours(start, FULL_HOURS / 2);
+  const s2a = plusHours(s1b, BREAK_HOURS);
+  return { s1a: start, s1b, s2a, s2b: plusHours(s2a, FULL_HOURS / 2) };
+};
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** Whether a staff member is on the roster (switched by the Chairman/Director; on unless switched off). */
 export const onRoster = (s: Row | null | undefined) => s?.on_roster !== false;
@@ -129,7 +152,8 @@ function Stat({ icon: Icon, label, value, hint, tone }: { icon: ComponentType<{ 
 }
 
 /* ---------- page ---------- */
-type Scope = "day" | "weekday" | "all";
+type Scope = "day" | "week" | "month";
+type ShiftType = "full" | "break" | "off";
 
 export function Roster() {
   const user = useUser();
@@ -154,7 +178,7 @@ export function Roster() {
   const { rows: roster, error, reload } = useList("shift-roster", { range: { date: { gte: from, lte: to } } });
   const { rows: leaves } = useList("leave-requests", { filter: { status: "Approved" }, range: { date_to: { gte: from } } });
   const [edit, setEdit] = useState<{ staff: Row; date: string; row: Row | null } | null>(null);
-  const [form, setForm] = useState({ off: false, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope });
+  const [form, setForm] = useState({ type: "full" as ShiftType, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "" });
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(false);
 
@@ -198,28 +222,53 @@ export function Roster() {
     if (!canEdit) return;
     const row = cell(s.id, date);
     const sh = shiftsForDay(s, row);
-    setForm({ off: sh.off, s1a: sh.s1[0], s1b: sh.s1[1], s2a: sh.s2[0], s2b: sh.s2[1], note: String(row?.note ?? ""), scope: "day" });
+    const base = { note: String(row?.note ?? ""), scope: "day" as Scope, weeklyOff: "" };
+    // Opens on Shift starts / Shift ends (full shift) unless the day is already a break shift or a day off.
+    if (row && sh.off) setForm({ type: "off", ...fullFrom(sh.s1[0]), ...base });
+    else if (row && !sh.single) setForm({ type: "break", s1a: sh.s1[0], s1b: sh.s1[1], s2a: sh.s2[0], s2b: sh.s2[1], ...base });
+    else if (row) setForm({ type: "full", s1a: sh.s1[0], s1b: sh.s1[1], s2a: "", s2b: "", ...base });
+    else setForm({ type: "full", ...fullFrom(sh.s1[0]), ...base });
     setEdit({ staff: s, date, row });
   };
 
-  const targetsFor = (date: string, scope: Scope) => (scope === "all" ? days : scope === "weekday" ? days.filter((d) => weekdayOf(d) === weekdayOf(date)) : [date]);
+  /** The days a change covers: that day, its week (Mon–Sun) or its whole month – whatever the view shows. */
+  const targetsFor = (date: string, scope: Scope) =>
+    scope === "week" ? Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i)) : scope === "month" ? Array.from({ length: daysInMonth(date) }, (_, i) => addDays(monthStart(date), i)) : [date];
 
   const save = async (kind: "save" | "usual") => {
     if (!edit) return;
-    if (kind === "save" && !form.off && (!form.s1a || !form.s1b)) {
-      toast("Enter when Shift 1 starts and ends.", "error");
+    if (kind === "save" && form.type !== "off" && (!form.s1a || !form.s1b)) {
+      toast(form.type === "full" ? "Enter when the shift starts and ends." : "Enter when Shift 1 starts and ends.", "error");
+      return;
+    }
+    if (kind === "save" && form.type === "break" && (!form.s2a || !form.s2b)) {
+      toast("Enter when Shift 2 starts and ends.", "error");
       return;
     }
     setBusy(true);
     try {
       const store = getStore();
-      for (const date of targetsFor(edit.date, form.scope)) {
-        const row = cell(edit.staff.id, date);
+      const targets = targetsFor(edit.date, form.scope);
+      // The week or month may reach past what is on screen, so read its saved days first.
+      const saved = await store.list("shift-roster", { filter: { staff_id: edit.staff.id }, range: { date: { gte: targets[0], lte: targets[targets.length - 1] } } });
+      const weeklyOff = form.scope !== "day" && form.weeklyOff !== "" ? Number(form.weeklyOff) : null;
+      for (const date of targets) {
+        const row = saved.find((r) => String(r.date) === date) ?? null;
         if (kind === "usual") {
           if (row) await store.remove("shift-roster", row.id);
           continue;
         }
-        const payload = { staff_id: edit.staff.id, date, off: form.off, shift1_start: form.off ? null : form.s1a, shift1_end: form.off ? null : form.s1b, shift2_start: form.off ? null : form.s2a || null, shift2_end: form.off ? null : form.s2b || null, note: form.note.trim() || null };
+        const off = form.type === "off" || weeklyOff === weekdayOf(date);
+        const payload = {
+          staff_id: edit.staff.id,
+          date,
+          off,
+          shift1_start: off ? null : form.s1a,
+          shift1_end: off ? null : form.s1b,
+          shift2_start: off || form.type === "full" ? null : form.s2a,
+          shift2_end: off || form.type === "full" ? null : form.s2b,
+          note: form.note.trim() || null,
+        };
         if (row) await store.update("shift-roster", row.id, payload);
         else await store.create("shift-roster", payload);
       }
@@ -237,7 +286,8 @@ export function Roster() {
   const step = (n: number) => (isWeek ? setStart(addDays(start, 7 * n)) : setMonth(addMonths(month, n)));
   const atCurrent = isWeek ? start === weekStart(today) : month === monthStart(today);
   const usual = edit ? shiftsOf(edit.staff) : null;
-  const formMinutes = form.off ? 0 : dayMinutes([form.s1a, form.s1b], [form.s2a, form.s2b]);
+  const formMinutes = form.type === "off" ? 0 : form.type === "full" ? span(form.s1a, form.s1b) : dayMinutes([form.s1a, form.s1b], [form.s2a, form.s2b]);
+  const breakMinutes = form.type === "break" ? span(form.s1b, form.s2a) : 0;
   const scopeDays = edit ? targetsFor(edit.date, form.scope).length : 0;
 
   return (
@@ -375,7 +425,7 @@ export function Roster() {
                           </td>
                         );
                       const k = kindOf(sh.s1[0]);
-                      const tip = `${String(s.name)} · ${dayName(d)}${sh.off ? " · Day off" : ` · ${pretty(sh.s1[0])}–${pretty(sh.s1[1])}, ${pretty(sh.s2[0])}–${pretty(sh.s2[1])} · ${hoursLabel(minutes)}`}${row?.note ? ` · ${String(row.note)}` : ""}`;
+                      const tip = `${String(s.name)} · ${dayName(d)}${sh.off ? " · Day off" : ` · ${sh.single ? "Full shift" : "Break shift"} ${shiftText(sh, pretty)} · ${hoursLabel(minutes)}`}${row?.note ? ` · ${String(row.note)}` : ""}`;
                       return (
                         <td key={d} className={cn("border-b border-l border-line p-1", colBg)}>
                           <button
@@ -399,20 +449,24 @@ export function Roster() {
                                 {isWeek ? (
                                   <span className="flex min-w-0 flex-1 flex-col justify-center gap-0.5 px-2 py-1.5">
                                     <span className="flex items-center justify-between gap-1">
-                                      <span className={cn("rounded px-1 text-[9px] font-semibold uppercase tracking-[0.14em]", KIND[k].chip)}>{KIND[k].label}</span>
+                                      <span className={cn("rounded px-1 text-[9px] font-semibold uppercase tracking-[0.14em]", KIND[k].chip)}>{sh.single ? "Full" : "Break"}</span>
                                       <span className="text-[10px] tabular-nums text-slate-400">{hoursLabel(minutes)}</span>
                                     </span>
                                     <span className="text-[11px] font-medium tabular-nums leading-tight text-navy">
                                       {clock(sh.s1[0])}–{clock(sh.s1[1])}
                                     </span>
-                                    <span className="text-[11px] tabular-nums leading-tight text-slate-600">
-                                      {clock(sh.s2[0])}–{clock(sh.s2[1])}
-                                    </span>
+                                    {sh.single ? (
+                                      <span className="text-[10px] leading-tight text-slate-400">no break</span>
+                                    ) : (
+                                      <span className="text-[11px] tabular-nums leading-tight text-slate-600">
+                                        {clock(sh.s2[0])}–{clock(sh.s2[1])}
+                                      </span>
+                                    )}
                                   </span>
                                 ) : (
                                   <span className="flex min-w-0 flex-1 flex-col items-center justify-center py-1 text-[10px] tabular-nums leading-tight">
                                     <span className="font-medium text-navy">{shortTime(sh.s1[0])}</span>
-                                    <span className="text-slate-500">{shortTime(sh.s2[1])}</span>
+                                    <span className="text-slate-500">{shortTime(sh.single ? sh.s1[1] : sh.s2[1])}</span>
                                   </span>
                                 )}
                               </>
@@ -456,9 +510,12 @@ export function Roster() {
         {(Object.keys(KIND) as Kind[]).map((k) => (
           <span key={k} className="flex items-center gap-1.5">
             <span className={cn("h-2.5 w-1 rounded-sm", KIND[k].bar)} />
-            {KIND[k].label} shift {k === "early" ? "(starts before 8 am)" : k === "day" ? "(starts 8 am – noon)" : "(starts after noon)"}
+            {k === "early" ? "Starts before 8 am" : k === "day" ? "Starts 8 am – noon" : "Starts after noon"}
           </span>
         ))}
+        <span className="flex items-center gap-1.5">
+          <b className="font-semibold text-navy">Full</b> = {FULL_HOURS} h straight · <b className="font-semibold text-navy">Break</b> = {FULL_HOURS} h + {BREAK_HOURS} h break
+        </span>
         <span className="flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-[#ee8122]" /> Changed for that day
         </span>
@@ -473,89 +530,168 @@ export function Roster() {
 
       {/* Edit shift */}
       {edit && usual && (
-        <Dialog open onClose={() => setEdit(null)} title="Edit shift">
+        <Dialog open wide onClose={() => setEdit(null)} title="Edit shift">
           <div className="flex flex-col gap-5">
             <div className="flex items-center gap-3 rounded-lg border border-line bg-[#fbf9f5] px-3 py-2.5">
               <Avatar name={String(edit.staff.name ?? "")} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium text-navy">{String(edit.staff.name)}</div>
                 <div className="truncate text-xs text-slate-500">
-                  {fmt(edit.date, { weekday: "long", day: "numeric", month: "long" })} · usual {clock(usual.s1[0])}–{clock(usual.s1[1])}, {clock(usual.s2[0])}–{clock(usual.s2[1])}
+                  {fmt(edit.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · usual {clock(usual.s1[0])}–{clock(usual.s1[1])}, {clock(usual.s2[0])}–{clock(usual.s2[1])}
                 </div>
               </div>
             </div>
 
-            <div>
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Quick set</div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => setForm((f) => ({ ...f, off: false, s1a: usual.s1[0], s1b: usual.s1[1], s2a: usual.s2[0], s2b: usual.s2[1] }))} className="rounded-lg border border-line px-3 py-1.5 text-xs text-navy hover:border-[#d7aa60]">
-                  Usual shifts
+            {/* Shift type */}
+            <div role="tablist" aria-label="Shift type" className="grid grid-cols-3 rounded-xl bg-[#17140f]/[0.05] p-1">
+              {(
+                [
+                  ["full", "Full shift", `${FULL_HOURS} hours straight`],
+                  ["break", "Break shift", `${FULL_HOURS} h work + ${BREAK_HOURS} h break`],
+                  ["off", "Day off", "No duty"],
+                ] as const
+              ).map(([k, l, hint]) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="tab"
+                  aria-selected={form.type === k}
+                  onClick={() =>
+                    setForm((f) => {
+                      const startAt = f.s1a || usual.s1[0];
+                      if (k === "full") return { ...f, type: k, ...(f.type === "full" ? {} : fullFrom(startAt)) };
+                      if (k === "break") return { ...f, type: k, ...(f.type === "break" ? {} : breakFrom(startAt)) };
+                      return { ...f, type: k };
+                    })
+                  }
+                  className={cn("rounded-lg px-3 py-2 text-left transition", form.type === k ? "bg-white shadow-sm ring-1 ring-[#d7aa60]/60" : "hover:bg-white/60")}
+                >
+                  <span className={cn("block text-sm font-medium", form.type === k ? "text-navy" : "text-slate-600")}>{l}</span>
+                  <span className="block text-[11px] text-slate-500">{hint}</span>
                 </button>
-                <button type="button" onClick={() => setForm((f) => ({ ...f, off: false, s2a: "", s2b: "" }))} className="rounded-lg border border-line px-3 py-1.5 text-xs text-navy hover:border-[#d7aa60]">
-                  Single shift
-                </button>
-                <button type="button" onClick={() => setForm((f) => ({ ...f, off: !f.off }))} className={cn("rounded-lg border px-3 py-1.5 text-xs", form.off ? "border-navy bg-navy text-white" : "border-line text-navy hover:border-[#d7aa60]")}>
-                  Day off
-                </button>
-              </div>
+              ))}
             </div>
 
-            {!form.off && (
+            {/* Timings */}
+            {form.type === "full" && (
               <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block rounded-lg border border-line p-3">
+                  <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift starts</span>
+                  <Input type="time" value={form.s1a} onChange={(e) => setForm((f) => ({ ...f, ...fullFrom(e.target.value) }))} />
+                </label>
+                <label className="block rounded-lg border border-line p-3">
+                  <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift ends</span>
+                  <Input type="time" value={form.s1b} onChange={(e) => setForm((f) => ({ ...f, s1b: e.target.value }))} />
+                </label>
+              </div>
+            )}
+            {form.type === "break" && (
+              <div className="grid items-stretch gap-3 sm:grid-cols-[1fr_auto_1fr]">
                 {(
                   [
                     ["Shift 1", "s1a", "s1b"],
                     ["Shift 2", "s2a", "s2b"],
                   ] as const
-                ).map(([title, a, b]) => (
-                  <div key={title} className="rounded-lg border border-line p-3">
+                ).map(([title, a, b], i) => (
+                  <div key={title} className={cn("rounded-lg border border-line p-3", i === 1 && "sm:order-3")}>
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">{title}</span>
-                      <span className="text-[11px] tabular-nums text-slate-400">{form[a] && form[b] ? hoursLabel(span(form[a], form[b])) : title === "Shift 2" ? "optional" : ""}</span>
+                      <span className="text-[11px] tabular-nums text-slate-400">{form[a] && form[b] ? hoursLabel(span(form[a], form[b])) : ""}</span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Input type="time" aria-label={`${title} starts`} value={form[a]} onChange={(e) => setForm((f) => ({ ...f, [a]: e.target.value }) as typeof f)} />
-                      <span className="text-slate-400">–</span>
-                      <Input type="time" aria-label={`${title} ends`} value={form[b]} onChange={(e) => setForm((f) => ({ ...f, [b]: e.target.value }) as typeof f)} />
-                    </div>
+                    <label className="mb-2 block">
+                      <span className="mb-1 block text-[11px] text-slate-500">{title} starts</span>
+                      <Input
+                        type="time"
+                        value={form[a]}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setForm((f) => (a === "s1a" ? { ...f, ...breakFrom(v) } : ({ ...f, [a]: v }) as typeof f));
+                        }}
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] text-slate-500">{title} ends</span>
+                      <Input type="time" value={form[b]} onChange={(e) => setForm((f) => ({ ...f, [b]: e.target.value }) as typeof f)} />
+                    </label>
                   </div>
                 ))}
+                <div className="flex items-center justify-center sm:order-2">
+                  <span className="rounded-full border border-dashed border-[#d7aa60] bg-[#faf5ea] px-3 py-1 text-[11px] font-medium text-[#7a5a1f]">Break {hoursLabel(breakMinutes)}</span>
+                </div>
               </div>
             )}
+            {form.type === "off" && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-5 text-center text-sm text-slate-600" style={STRIPES}>
+                No duty on the {form.scope === "day" ? "day" : "days"} you apply this to.
+              </div>
+            )}
+
+            {form.type !== "off" && (
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-lg bg-[#fbf9f5] px-3 py-2 text-xs text-slate-600">
+                <span>
+                  Working time <b className="font-semibold tabular-nums text-navy">{hoursLabel(formMinutes)}</b>
+                </span>
+                {form.type === "break" && (
+                  <span>
+                    Break <b className="font-semibold tabular-nums text-navy">{hoursLabel(breakMinutes)}</b>
+                  </span>
+                )}
+                {formMinutes !== FULL_HOURS * 60 && <span className="text-[#b45309]">Standard is {FULL_HOURS} h{form.type === "break" ? ` + ${BREAK_HOURS} h break` : ""}</span>}
+              </div>
+            )}
+
+            {/* Apply to + weekly off */}
+            <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
+              <div>
+                <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Apply to</div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ["day", "This day", fmt(edit.date, { day: "numeric", month: "short" })],
+                      ["week", "Whole week", `${fmt(weekStart(edit.date), { day: "numeric", month: "short" })} – ${fmt(addDays(weekStart(edit.date), 6), { day: "numeric", month: "short" })}`],
+                      ["month", "Whole month", fmt(edit.date, { month: "long" })],
+                    ] as const
+                  ).map(([k, l, hint]) => (
+                    <button key={k} type="button" onClick={() => setForm((f) => ({ ...f, scope: k }))} className={cn("rounded-lg border px-3 py-2 text-left", form.scope === k ? "border-[#d7aa60] bg-[#faf5ea]" : "border-line hover:border-[#d7aa60]")}>
+                      <span className={cn("block text-xs", form.scope === k ? "font-semibold text-navy" : "text-slate-700")}>{l}</span>
+                      <span className="block text-[11px] text-slate-500">{hint}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className={cn("block", form.scope === "day" && "opacity-50")}>
+                <span className="mb-2 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Weekly off (optional)</span>
+                <select
+                  value={form.weeklyOff}
+                  disabled={form.scope === "day" || form.type === "off"}
+                  onChange={(e) => setForm((f) => ({ ...f, weeklyOff: e.target.value }))}
+                  className="h-[46px] w-full rounded-lg border border-line bg-white px-3 text-sm text-navy outline-none focus:border-[#d7aa60]"
+                >
+                  <option value="">No weekly off</option>
+                  {WEEKDAYS.map((w, i) => (
+                    <option key={w} value={String(i)}>
+                      Every {w}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
 
             <label className="block">
               <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Note (optional)</span>
               <Input value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} placeholder="e.g. Covering for Sunder" />
             </label>
 
-            <div>
-              <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Apply to</div>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {(
-                  [
-                    ["day", "This day only"],
-                    ["weekday", `Every ${fmt(edit.date, { weekday: "long" })}`],
-                    ["all", isWeek ? "Whole week" : `All of ${fmt(month, { month: "long" })}`],
-                  ] as const
-                ).map(([k, l]) => (
-                  <button key={k} type="button" onClick={() => setForm((f) => ({ ...f, scope: k }))} className={cn("rounded-lg border px-3 py-2 text-left text-xs", form.scope === k ? "border-[#d7aa60] bg-[#faf5ea] font-medium text-navy" : "border-line text-slate-600 hover:border-[#d7aa60]")}>
-                    {l}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                {scopeDays} day{scopeDays > 1 ? "s" : ""} in this {isWeek ? "week" : "month"} · {form.off ? "day off" : `${hoursLabel(formMinutes)} a day`}
-              </p>
-            </div>
-
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-              {edit.row ? (
+              <div className="flex items-center gap-3">
                 <Button variant="ghost" size="sm" icon={RotateCcw} loading={busy} onClick={() => void save("usual")}>
                   Back to usual
                 </Button>
-              ) : (
-                <span />
-              )}
+                <span className="text-[11px] text-slate-500">
+                  {scopeDays} day{scopeDays > 1 ? "s" : ""}
+                  {form.scope !== "day" && form.weeklyOff !== "" && form.type !== "off" ? ` · every ${WEEKDAYS[Number(form.weeklyOff)]} off` : ""}
+                </span>
+              </div>
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={() => setEdit(null)}>
                   Cancel
