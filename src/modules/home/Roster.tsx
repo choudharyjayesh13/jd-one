@@ -72,15 +72,17 @@ const plusHours = (t: string, h: number) => {
   const m = (mins(t) + h * 60 + 24 * 60) % (24 * 60);
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
-/** Standard JD shift: 8 working hours; a break shift adds a 2-hour break in the middle (8 + 2). */
-const FULL_HOURS = 8;
-const BREAK_HOURS = 2;
-const fullFrom = (start: string) => ({ s1a: start, s1b: plusHours(start, FULL_HOURS), s2a: "", s2b: "" });
-const breakFrom = (start: string) => {
-  const s1b = plusHours(start, FULL_HOURS / 2);
-  const s2a = plusHours(s1b, BREAK_HOURS);
-  return { s1a: start, s1b, s2a, s2b: plusHours(s2a, FULL_HOURS / 2) };
-};
+/**
+ * Full shift (Jayesh 3 Dec 2026): 8 hours + extra hours, at least +2 (so 10 h), or +3, +4 …
+ * The end time follows from the start. A break shift is two parts whose timings the person
+ * making the roster sets; nothing is filled in for them.
+ */
+const BASE_HOURS = 8;
+const EXTRA_CHOICES = [2, 3, 4, 5, 6] as const;
+const DEFAULT_EXTRA = 2;
+const fullFrom = (start: string, extra: number) => ({ s1a: start, s1b: plusHours(start, BASE_HOURS + extra), s2a: "", s2b: "" });
+/** The extra hours of a saved full shift (at least +2). */
+const extraOf = (a: string, b: string) => Math.max(DEFAULT_EXTRA, Math.round(span(a, b) / 60) - BASE_HOURS);
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** Whether a staff member is on the roster (switched by the Chairman/Director; on unless switched off). */
@@ -178,7 +180,7 @@ export function Roster() {
   const { rows: roster, error, reload } = useList("shift-roster", { range: { date: { gte: from, lte: to } } });
   const { rows: leaves } = useList("leave-requests", { filter: { status: "Approved" }, range: { date_to: { gte: from } } });
   const [edit, setEdit] = useState<{ staff: Row; date: string; row: Row | null } | null>(null);
-  const [form, setForm] = useState({ type: "full" as ShiftType, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "" });
+  const [form, setForm] = useState({ type: "full" as ShiftType, extra: DEFAULT_EXTRA, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "" });
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(false);
 
@@ -224,10 +226,12 @@ export function Roster() {
     const sh = shiftsForDay(s, row);
     const base = { note: String(row?.note ?? ""), scope: "day" as Scope, weeklyOff: "" };
     // Opens on Shift starts / Shift ends (full shift) unless the day is already a break shift or a day off.
-    if (row && sh.off) setForm({ type: "off", ...fullFrom(sh.s1[0]), ...base });
-    else if (row && !sh.single) setForm({ type: "break", s1a: sh.s1[0], s1b: sh.s1[1], s2a: sh.s2[0], s2b: sh.s2[1], ...base });
-    else if (row) setForm({ type: "full", s1a: sh.s1[0], s1b: sh.s1[1], s2a: "", s2b: "", ...base });
-    else setForm({ type: "full", ...fullFrom(sh.s1[0]), ...base });
+    if (row && sh.off) setForm({ type: "off", extra: DEFAULT_EXTRA, ...fullFrom(sh.s1[0], DEFAULT_EXTRA), ...base });
+    else if (row && !sh.single) setForm({ type: "break", extra: DEFAULT_EXTRA, s1a: sh.s1[0], s1b: sh.s1[1], s2a: sh.s2[0], s2b: sh.s2[1], ...base });
+    else if (row) {
+      const extra = extraOf(sh.s1[0], sh.s1[1]);
+      setForm({ type: "full", extra, ...fullFrom(sh.s1[0], extra), ...base });
+    } else setForm({ type: "full", extra: DEFAULT_EXTRA, ...fullFrom(sh.s1[0], DEFAULT_EXTRA), ...base });
     setEdit({ staff: s, date, row });
   };
 
@@ -514,7 +518,7 @@ export function Roster() {
           </span>
         ))}
         <span className="flex items-center gap-1.5">
-          <b className="font-semibold text-navy">Full</b> = {FULL_HOURS} h straight · <b className="font-semibold text-navy">Break</b> = {FULL_HOURS} h + {BREAK_HOURS} h break
+          <b className="font-semibold text-navy">Full</b> = {BASE_HOURS} h + extra (+{DEFAULT_EXTRA} or more) · <b className="font-semibold text-navy">Break</b> = two parts
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-[#ee8122]" /> Changed for that day
@@ -546,8 +550,8 @@ export function Roster() {
             <div role="tablist" aria-label="Shift type" className="grid grid-cols-3 rounded-xl bg-[#17140f]/[0.05] p-1">
               {(
                 [
-                  ["full", "Full shift", `${FULL_HOURS} hours straight`],
-                  ["break", "Break shift", `${FULL_HOURS} h work + ${BREAK_HOURS} h break`],
+                  ["full", "Full shift", `${BASE_HOURS} h + extra hours`],
+                  ["break", "Break shift", "Two parts, your timings"],
                   ["off", "Day off", "No duty"],
                 ] as const
               ).map(([k, l, hint]) => (
@@ -559,8 +563,9 @@ export function Roster() {
                   onClick={() =>
                     setForm((f) => {
                       const startAt = f.s1a || usual.s1[0];
-                      if (k === "full") return { ...f, type: k, ...(f.type === "full" ? {} : fullFrom(startAt)) };
-                      if (k === "break") return { ...f, type: k, ...(f.type === "break" ? {} : breakFrom(startAt)) };
+                      if (k === "full") return { ...f, type: k, ...(f.type === "full" ? {} : fullFrom(startAt, f.extra)) };
+                      // Break shift: start from the person's usual two shifts; the roster maker sets the timings.
+                      if (k === "break") return { ...f, type: k, ...(f.type === "break" ? {} : { s1a: startAt, s1b: usual.s1[1], s2a: usual.s2[0], s2b: usual.s2[1] }) };
                       return { ...f, type: k };
                     })
                   }
@@ -574,15 +579,40 @@ export function Roster() {
 
             {/* Timings */}
             {form.type === "full" && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block rounded-lg border border-line p-3">
-                  <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift starts</span>
-                  <Input type="time" value={form.s1a} onChange={(e) => setForm((f) => ({ ...f, ...fullFrom(e.target.value) }))} />
-                </label>
-                <label className="block rounded-lg border border-line p-3">
-                  <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift ends</span>
-                  <Input type="time" value={form.s1b} onChange={(e) => setForm((f) => ({ ...f, s1b: e.target.value }))} />
-                </label>
+              <div className="flex flex-col gap-3">
+                <div>
+                  <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift length · {BASE_HOURS} hours +</div>
+                  <div role="radiogroup" aria-label="Extra hours" className="flex flex-wrap gap-2">
+                    {EXTRA_CHOICES.map((x) => (
+                      <button
+                        key={x}
+                        type="button"
+                        role="radio"
+                        aria-checked={form.extra === x}
+                        onClick={() => setForm((f) => ({ ...f, extra: x, ...fullFrom(f.s1a || usual.s1[0], x) }))}
+                        className={cn("min-w-[84px] rounded-lg border px-3 py-2 text-left transition", form.extra === x ? "border-[#d7aa60] bg-[#faf5ea]" : "border-line hover:border-[#d7aa60]")}
+                      >
+                        <span className={cn("block text-sm tabular-nums", form.extra === x ? "font-semibold text-navy" : "text-slate-700")}>
+                          {BASE_HOURS} + {x}
+                        </span>
+                        <span className="block text-[11px] tabular-nums text-slate-500">{BASE_HOURS + x} hours</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block rounded-lg border border-line p-3">
+                    <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift starts</span>
+                    <Input type="time" value={form.s1a} onChange={(e) => setForm((f) => ({ ...f, ...fullFrom(e.target.value, f.extra) }))} />
+                  </label>
+                  <div className="rounded-lg border border-line bg-[#fbf9f5] p-3">
+                    <span className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift ends</span>
+                    <span className="flex h-10 items-center text-sm font-semibold tabular-nums text-navy">
+                      {form.s1b ? pretty(form.s1b) : "—"}
+                      <span className="ml-2 text-[11px] font-normal text-slate-500">{form.s1b && mins(form.s1b) <= mins(form.s1a) ? "next day · " : ""}set by the length</span>
+                    </span>
+                  </div>
+                </div>
               </div>
             )}
             {form.type === "break" && (
@@ -605,7 +635,7 @@ export function Roster() {
                         value={form[a]}
                         onChange={(e) => {
                           const v = e.target.value;
-                          setForm((f) => (a === "s1a" ? { ...f, ...breakFrom(v) } : ({ ...f, [a]: v }) as typeof f));
+                          setForm((f) => ({ ...f, [a]: v }) as typeof f);
                         }}
                       />
                     </label>
@@ -636,7 +666,11 @@ export function Roster() {
                     Break <b className="font-semibold tabular-nums text-navy">{hoursLabel(breakMinutes)}</b>
                   </span>
                 )}
-                {formMinutes !== FULL_HOURS * 60 && <span className="text-[#b45309]">Standard is {FULL_HOURS} h{form.type === "break" ? ` + ${BREAK_HOURS} h break` : ""}</span>}
+                {form.type === "full" && (
+                  <span>
+                    Shift <b className="font-semibold tabular-nums text-navy">{BASE_HOURS} h + {form.extra} h</b>
+                  </span>
+                )}
               </div>
             )}
 
