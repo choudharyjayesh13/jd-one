@@ -212,7 +212,7 @@ export function Roster() {
   const { rows: leaves } = useList("leave-requests", { filter: { status: "Approved" }, range: { date_to: { gte: from } } });
   const { rows: posts } = useList("org-posts");
   const [edit, setEdit] = useState<{ staff: Row; date: string; row: Row | null } | null>(null);
-  const [form, setForm] = useState({ type: "full" as ShiftType, extra: DEFAULT_EXTRA, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "" });
+  const [form, setForm] = useState({ type: "full" as ShiftType, extra: DEFAULT_EXTRA, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "", month: monthStart(calendarTodayISO()) });
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(false);
 
@@ -258,7 +258,7 @@ export function Roster() {
     if (!canEdit) return;
     const row = cell(s.id, date);
     const sh = shiftsForDay(s, row);
-    const base = { note: String(row?.note ?? ""), scope: "day" as Scope, weeklyOff: "" };
+    const base = { note: String(row?.note ?? ""), scope: "day" as Scope, weeklyOff: "", month: monthStart(date) < monthStart(today) ? monthStart(today) : monthStart(date) };
     // Opens on Shift starts / Shift ends (full shift) unless the day is already a break shift or a day off.
     if (row && sh.off) setForm({ type: "off", extra: DEFAULT_EXTRA, ...fullFrom(sh.s1[0], DEFAULT_EXTRA), ...base });
     else if (row && !sh.single) setForm({ type: "break", extra: DEFAULT_EXTRA, s1a: sh.s1[0], s1b: sh.s1[1], s2a: sh.s2[0], s2b: sh.s2[1], ...base });
@@ -270,8 +270,9 @@ export function Roster() {
   };
 
   /** The days a change covers: that day, its week (Mon–Sun) or its whole month – whatever the view shows. */
-  const targetsFor = (date: string, scope: Scope) =>
-    scope === "week" ? Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i)) : scope === "month" ? Array.from({ length: daysInMonth(date) }, (_, i) => addDays(monthStart(date), i)) : [date];
+  /** "Whole month" uses the month picked in the form (any month, not only the one clicked). */
+  const targetsFor = (date: string, scope: Scope, monthIso = date) =>
+    scope === "week" ? Array.from({ length: 7 }, (_, i) => addDays(weekStart(date), i)) : scope === "month" ? Array.from({ length: daysInMonth(monthIso) }, (_, i) => addDays(monthStart(monthIso), i)) : [date];
 
   const save = async (kind: "save" | "usual") => {
     if (!edit) return;
@@ -286,7 +287,7 @@ export function Roster() {
     setBusy(true);
     try {
       const store = getStore();
-      const targets = targetsFor(edit.date, form.scope);
+      const targets = targetsFor(edit.date, form.scope, form.month);
       // The week or month may reach past what is on screen, so read its saved days first.
       const saved = await store.list("shift-roster", { filter: { staff_id: edit.staff.id }, range: { date: { gte: targets[0], lte: targets[targets.length - 1] } } });
       const weeklyOff = form.scope !== "day" && form.weeklyOff !== "" ? Number(form.weeklyOff) : null;
@@ -326,7 +327,9 @@ export function Roster() {
   const usual = edit ? shiftsOf(edit.staff) : null;
   const formMinutes = form.type === "off" ? 0 : form.type === "full" ? span(form.s1a, form.s1b) : dayMinutes([form.s1a, form.s1b], [form.s2a, form.s2b]);
   const breakMinutes = form.type === "break" ? span(form.s1b, form.s2a) : 0;
-  const scopeDays = edit ? targetsFor(edit.date, form.scope).length : 0;
+  const scopeDays = edit ? targetsFor(edit.date, form.scope, form.month).length : 0;
+  // Months to choose from for "Whole month": last month to a year ahead.
+  const monthChoices = Array.from({ length: 14 }, (_, i) => addMonths(today, i - 1));
 
   return (
     <div>
@@ -728,7 +731,7 @@ export function Roster() {
                     [
                       ["day", "This day", fmt(edit.date, { day: "numeric", month: "short" })],
                       ["week", "Whole week", `${fmt(weekStart(edit.date), { day: "numeric", month: "short" })} – ${fmt(addDays(weekStart(edit.date), 6), { day: "numeric", month: "short" })}`],
-                      ["month", "Whole month", fmt(edit.date, { month: "long" })],
+                      ["month", "Whole month", fmt(form.month, { month: "long", year: "numeric" })],
                     ] as const
                   ).map(([k, l, hint]) => (
                     <button key={k} type="button" onClick={() => setForm((f) => ({ ...f, scope: k }))} className={cn("rounded-lg border px-3 py-2 text-left", form.scope === k ? "border-[#d7aa60] bg-[#faf5ea]" : "border-line hover:border-[#d7aa60]")}>
@@ -737,6 +740,40 @@ export function Roster() {
                     </button>
                   ))}
                 </div>
+                {form.scope === "month" && (
+                  <div className="mt-2 flex items-center gap-2 rounded-lg border border-[#d7aa60]/60 bg-[#fffaf0] px-2 py-1.5">
+                    <span className="pl-1 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Month</span>
+                    <button
+                      type="button"
+                      aria-label="Previous month"
+                      onClick={() => setForm((f) => ({ ...f, month: addMonths(f.month, -1) }))}
+                      className="ml-auto flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-white"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <select
+                      aria-label="Month to fill"
+                      value={form.month}
+                      onChange={(e) => setForm((f) => ({ ...f, month: e.target.value }))}
+                      className="h-8 min-w-[170px] rounded-md border border-line bg-white px-2 text-sm font-medium text-navy outline-none focus:border-[#d7aa60]"
+                    >
+                      {[...new Set([...monthChoices, form.month])].sort().map((m) => (
+                        <option key={m} value={m}>
+                          {monthName(m)}
+                          {m === monthStart(today) ? " (this month)" : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      aria-label="Next month"
+                      onClick={() => setForm((f) => ({ ...f, month: addMonths(f.month, 1) }))}
+                      className="flex h-8 w-8 items-center justify-center rounded-md text-slate-600 hover:bg-white"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
               </div>
               <label className={cn("block", form.scope === "day" && "opacity-50")}>
                 <span className="mb-2 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Weekly off (optional)</span>
