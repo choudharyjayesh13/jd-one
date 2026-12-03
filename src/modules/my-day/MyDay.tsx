@@ -27,6 +27,7 @@ import { INCENTIVES, loadAwards } from "@/modules/rewards/rewards";
 import { activeRest, jobsOf, phaseAt, pretty, routineOf } from "@/modules/attendance/shifts";
 import { shiftsForDay } from "@/modules/home/Roster";
 import { MyShifts } from "@/modules/my-day/MyShifts";
+import { dutiesFor } from "@/modules/home/Duties";
 import { MyEarnings } from "@/modules/salaries/MyEarnings";
 import { greeting } from "@/core/ui/Welcome";
 import { TIMEZONE } from "@/core/format";
@@ -115,6 +116,7 @@ export function MyDay() {
   const { rows: rests } = useList(me ? "rest-periods" : null, { filter: { date: today, staff_id: me } });
   const { rows: rosterRows, loading: rosterLoading } = useList(me ? "shift-roster" : null, { filter: { date: today, staff_id: me } });
   const { rows: checklists, loading: checklistsLoading } = useList(me ? "shift-checklists" : null);
+  const { rows: dutyRows, loading: dutiesLoading } = useList(me ? "staff-duties" : null, { filter: { staff_id: me } });
   const { rows: allStaff } = useList("staff");
   const { rows: payRows } = useList(me ? "staff-pay" : null, { filter: { staff_id: me } });
   const pay = payRows[0] ?? null;
@@ -143,12 +145,14 @@ export function MyDay() {
 
   const profile: Row = meRows[0] ?? user.staff ?? ({} as Row);
   const att = attendance[0] ?? null;
-  // Today's shift checklist from the roster: its jobs join the daily routine and are closed with a photo.
+  // Today's duties (HR → Staff duties): the person's checklists for today's kind of shift (Day / Night
+  // from the roster, Any always). Their jobs join the daily routine and are closed with a photo.
   const todayRoster = rosterRows[0] ?? null;
-  const checklist = todayRoster?.checklist_id && !todayRoster.off ? (checklists.find((c) => c.id === todayRoster.checklist_id) ?? null) : null;
+  const day0 = shiftsForDay(profile, todayRoster);
+  const duties = dutiesFor(profile, dutyRows, checklists, day0.s1[0], day0.off);
   const routine: { time: string | null; text: string; checklist?: string }[] = [
     ...routineOf(profile),
-    ...(checklist ? jobsOf(checklist.items).map((r) => ({ ...r, checklist: String(checklist.name) })) : []),
+    ...duties.flatMap((c) => jobsOf(c.items).map((r) => ({ ...r, checklist: String(c.name) }))),
   ];
   const day = shiftsForDay(profile, rosterRows[0] ?? null);
   const shifts = { s1: day.s1, s2: day.s2 };
@@ -160,7 +164,7 @@ export function MyDay() {
 
   // Turn the daily routine into today's tasks once a day, so each one is completed with a stamped photo.
   useEffect(() => {
-    if (!me || routineMade.current || !meRows[0] || tasksLoading || rosterLoading || checklistsLoading || routine.length === 0) return;
+    if (!me || routineMade.current || !meRows[0] || tasksLoading || rosterLoading || checklistsLoading || dutiesLoading || routine.length === 0) return;
     routineMade.current = true;
     const existing = new Set(tasks.filter((t) => t.due === today && t.routine_key).map((t) => String(t.routine_key)));
     const missing = routine.filter((r) => !existing.has(`${r.time ?? ""}|${r.text}`));
@@ -170,7 +174,7 @@ export function MyDay() {
         getStore().create("tasks", { title: r.text, business_unit_id: unitId, type: "Routine", priority: "Medium", assigned_to: me, due: today, status: "Open", points: 1, routine_key: `${r.time ?? ""}|${r.text}`, notes: r.checklist ? `Checklist · ${r.checklist}${r.time ? ` · ${r.time}` : ""}` : r.time ? `Daily routine · ${r.time}` : "Daily routine", created_by: me }),
       ),
     ).then(() => reloadTasks()).catch(() => undefined);
-  }, [me, meRows, routine, tasks, today, unitId, reloadTasks, tasksLoading, rosterLoading, checklistsLoading]);
+  }, [me, meRows, routine, tasks, today, unitId, reloadTasks, tasksLoading, rosterLoading, checklistsLoading, dutiesLoading]);
   const open = tasks.filter((t) => t.status !== "Done");
   const myTasks = open.filter((t) => !t.due || String(t.due) <= today).sort((a, b) => String(a.due ?? "9").localeCompare(String(b.due ?? "9")));
   const upcoming = open.filter((t) => t.due && String(t.due) > today).sort((a, b) => String(a.due).localeCompare(String(b.due)));
@@ -301,9 +305,9 @@ export function MyDay() {
           <div>
             <h2 className="text-base font-semibold text-navy">My daily task sheet</h2>
             <p className="text-xs text-slate-500">Your day every day — complete each job with a photo. Rest time is only for those who did Shift 1 well: on time, IN &amp; OUT marked, every Shift 1 job done.</p>
-            {checklist && (
-              <p className="mt-2 inline-flex items-center gap-2 rounded-lg border border-[#d7aa60]/60 bg-[#faf5ea] px-3 py-1.5 text-xs text-[#7a5a1f]">
-                <b className="font-semibold">Today&apos;s checklist:</b> {String(checklist.name)} · close each job with a photo
+            {duties.length > 0 && (
+              <p className="mt-2 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[#d7aa60]/60 bg-[#faf5ea] px-3 py-1.5 text-xs text-[#7a5a1f]">
+                <b className="font-semibold">Today&apos;s duties:</b> {duties.map((c) => String(c.name)).join(" · ")} · close each job with a photo
               </p>
             )}
           </div>

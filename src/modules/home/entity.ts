@@ -47,9 +47,9 @@ export const shiftRoster = defineEntity({
 });
 
 /**
- * Shift checklists (HR → Shift roster → Checklists): the jobs of a kind of shift, one per line,
- * optionally with a time ("22:00 Lock main gate"). Put on a person's day in the roster; that day the
- * jobs appear in their My Day task sheet and each is closed with a stamped photo.
+ * Shift checklists (HR → Staff duties → Checklists): the jobs of a Day / Night / any shift, one per
+ * line, optionally with a time ("22:00 Lock main gate"). Given to people in Staff duties; their My Day
+ * shows the jobs for today's kind of shift and each is closed with a stamped photo.
  */
 export const shiftChecklists = defineEntity({
   name: "shift-checklists",
@@ -69,4 +69,23 @@ export const shiftChecklists = defineEntity({
     { name: "active", label: "Active", type: "boolean", default: true },
   ],
   listColumns: ["name", "shift_kind", "active"],
+});
+
+/** Which checklists each person has (HR → Staff duties → Who does what). */
+export const staffDuties = defineEntity({
+  name: "staff-duties",
+  label: "Staff duties",
+  labelSingular: "Staff duty",
+  icon: CheckCircle2,
+  table: "staff_duties",
+  teams: ["hr"],
+  hidden: true,
+  titleField: "staff_id",
+  searchFields: [],
+  defaultSort: { field: "created_at", dir: "asc" },
+  fields: [
+    { name: "staff_id", label: "Staff", type: "relation", entity: "staff", required: true },
+    { name: "checklist_id", label: "Checklist", type: "relation", entity: "shift-checklists", required: true },
+  ],
+  listColumns: ["staff_id", "checklist_id"],
 });

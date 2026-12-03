@@ -72,6 +72,11 @@ function moduleVisible(m: ModuleDef, user: AuthUser, supervisor = false): boolea
     const lvl = Math.max(moduleLevel(m.key) ?? -1, moduleLevel("bookings") ?? -1);
     return !!user.post || (moduleLevel("bookings") === null ? legacyPageVisible("room-chart", user) : lvl >= 1);
   }
+  if (m.key === "duties") {
+    // HR → Staff duties: View = see who does what, Edit = change checklists and who has them.
+    const lvl = moduleLevel("duties");
+    return !!user.post || (lvl === null ? legacyPageVisible("attendance", user) : lvl >= 1);
+  }
   if (m.key === "roster") {
     // Its own module in Team access (HR → Shift roster): View = see it, Edit = change it.
     const lvl = moduleLevel("roster");

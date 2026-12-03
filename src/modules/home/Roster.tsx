@@ -11,7 +11,7 @@
  */
 import { leaveOn } from "@/modules/leave/entity";
 import { useMemo, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
-import { CalendarDays, CalendarOff, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Moon, Pencil, Plus, Printer, RotateCcw, Search, ShieldCheck, Sun, Trash2, Users } from "lucide-react";
+import { CalendarDays, CalendarOff, ChevronLeft, ChevronRight, Clock3, Moon, Pencil, Printer, RotateCcw, Search, ShieldCheck, Sun, Users } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
 import { useUser } from "@/core/auth/AuthProvider";
@@ -25,7 +25,7 @@ import { Input } from "@/core/ui/Input";
 import { Loading } from "@/core/ui/misc";
 import { NoAccess } from "@/core/ui/AuthGate";
 import { cn } from "@/core/ui/cn";
-import { jobsOf, pretty, shiftsOf } from "@/modules/attendance/shifts";
+import { pretty, shiftsOf } from "@/modules/attendance/shifts";
 
 /* ---------- dates ---------- */
 const weekStart = (iso: string) => {
@@ -211,10 +211,8 @@ export function Roster() {
   const { rows: roster, error, reload } = useList("shift-roster", { range: { date: { gte: from, lte: to } } });
   const { rows: leaves } = useList("leave-requests", { filter: { status: "Approved" }, range: { date_to: { gte: from } } });
   const { rows: posts } = useList("org-posts");
-  const { rows: checklists, reload: reloadChecklists } = useList("shift-checklists", { sort: { field: "name", dir: "asc" } });
-  const [manage, setManage] = useState(false);
   const [edit, setEdit] = useState<{ staff: Row; date: string; row: Row | null } | null>(null);
-  const [form, setForm] = useState({ type: "full" as ShiftType, extra: DEFAULT_EXTRA, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "", month: monthStart(calendarTodayISO()), checklist: "" });
+  const [form, setForm] = useState({ type: "full" as ShiftType, extra: DEFAULT_EXTRA, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "", month: monthStart(calendarTodayISO()) });
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(false);
 
@@ -260,7 +258,7 @@ export function Roster() {
     if (!canEdit) return;
     const row = cell(s.id, date);
     const sh = shiftsForDay(s, row);
-    const base = { note: String(row?.note ?? ""), scope: "day" as Scope, weeklyOff: "", month: monthStart(date) < monthStart(today) ? monthStart(today) : monthStart(date), checklist: String(row?.checklist_id ?? "") };
+    const base = { note: String(row?.note ?? ""), scope: "day" as Scope, weeklyOff: "", month: monthStart(date) < monthStart(today) ? monthStart(today) : monthStart(date) };
     // Opens on Shift starts / Shift ends (full shift) unless the day is already a break shift or a day off.
     if (row && sh.off) setForm({ type: "off", extra: DEFAULT_EXTRA, ...fullFrom(sh.s1[0], DEFAULT_EXTRA), ...base });
     else if (row && !sh.single) setForm({ type: "break", extra: DEFAULT_EXTRA, s1a: sh.s1[0], s1b: sh.s1[1], s2a: sh.s2[0], s2b: sh.s2[1], ...base });
@@ -309,7 +307,6 @@ export function Roster() {
           shift2_start: off || form.type === "full" ? null : form.s2a,
           shift2_end: off || form.type === "full" ? null : form.s2b,
           note: form.note.trim() || null,
-          checklist_id: off ? null : form.checklist || null,
         };
         if (row) await store.update("shift-roster", row.id, payload);
         else await store.create("shift-roster", payload);
@@ -347,11 +344,6 @@ export function Roster() {
           <Button variant="secondary" size="sm" icon={Printer} onClick={() => window.print()}>
             Print
           </Button>
-          {canEdit && (
-            <Button variant="secondary" size="sm" icon={CheckCircle2} onClick={() => setManage(true)}>
-              Checklists
-            </Button>
-          )}
           {user.post && (
             <Button variant="secondary" size="sm" icon={Users} onClick={() => setPeople(true)}>
               Who is on the roster
@@ -484,7 +476,7 @@ export function Roster() {
                           </td>
                         );
                       const k = kindOf(sh.s1[0]);
-                      const tip = `${String(s.name)} · ${dayName(d)}${sh.off ? " · Day off" : ` · ${sh.single ? "Full shift" : "Break shift"} ${shiftText(sh, pretty)} · ${hoursLabel(minutes)}`}${row?.note ? ` · ${String(row.note)}` : ""}${!sh.off && row?.checklist_id ? ` · Checklist: ${String(checklists.find((c) => c.id === row.checklist_id)?.name ?? "")}` : ""}`;
+                      const tip = `${String(s.name)} · ${dayName(d)}${sh.off ? " · Day off" : ` · ${sh.single ? "Full shift" : "Break shift"} ${shiftText(sh, pretty)} · ${hoursLabel(minutes)}`}${row?.note ? ` · ${String(row.note)}` : ""}`;
                       return (
                         <td key={d} className={cn("border-b border-l border-line p-1", colBg)}>
                           <button
@@ -531,11 +523,6 @@ export function Roster() {
                               </>
                             )}
                             {sh.changed && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#ee8122]" aria-hidden="true" />}
-                            {!sh.off && !!row?.checklist_id && (
-                              <span className={cn("absolute text-emerald-600", isWeek ? "right-1 top-3" : "bottom-0.5 left-1/2 -translate-x-1/2")} aria-hidden="true">
-                                <CheckCircle2 className={isWeek ? "h-3 w-3" : "h-2.5 w-2.5"} />
-                              </span>
-                            )}
                             {canEdit && isWeek && (
                               <span className="absolute bottom-1 right-1 hidden rounded bg-white/90 p-0.5 text-[#9a7128] group-hover/cell:block" aria-hidden="true">
                                 <Pencil className="h-3 w-3" />
@@ -735,53 +722,6 @@ export function Roster() {
               </div>
             )}
 
-            {/* Checklist */}
-            {form.type !== "off" && (
-              <div className="rounded-lg border border-line p-3">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Checklist for this shift</span>
-                  <button type="button" onClick={() => setManage(true)} className="text-[11px] font-medium text-[#9a7128] underline underline-offset-2">
-                    Manage checklists
-                  </button>
-                </div>
-                <select
-                  aria-label="Checklist for this shift"
-                  value={form.checklist}
-                  onChange={(e) => setForm((f) => ({ ...f, checklist: e.target.value }))}
-                  className="h-10 w-full rounded-lg border border-line bg-white px-3 text-sm text-navy outline-none focus:border-[#d7aa60]"
-                >
-                  <option value="">No checklist</option>
-                  {(["Day", "Night", "Any"] as const).map((k) => {
-                    const list = checklists.filter((c) => c.active !== false && String(c.shift_kind) === k);
-                    return list.length ? (
-                      <optgroup key={k} label={k === "Any" ? "Any shift" : `${k} shift`}>
-                        {list.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {String(c.name)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : null;
-                  })}
-                </select>
-                {(() => {
-                  const c = checklists.find((x) => x.id === form.checklist);
-                  if (!c) return <p className="mt-1.5 text-[11px] text-slate-500">The person sees the jobs in My Day and closes each one with a photo.</p>;
-                  const jobs = jobsOf(c.items);
-                  return (
-                    <ol className="mt-2 max-h-32 space-y-0.5 overflow-y-auto text-xs text-slate-600">
-                      {jobs.map((j, i) => (
-                        <li key={i} className="flex gap-2">
-                          <span className="w-10 shrink-0 tabular-nums text-slate-400">{j.time ?? "—"}</span>
-                          {j.text}
-                        </li>
-                      ))}
-                    </ol>
-                  );
-                })()}
-              </div>
-            )}
-
             {/* Apply to + weekly off */}
             <div className="grid gap-4 sm:grid-cols-[1fr_200px]">
               <div>
@@ -879,14 +819,6 @@ export function Roster() {
             </div>
           </div>
         </Dialog>
-      )}
-
-      {manage && canEdit && (
-        <ChecklistManager
-          checklists={checklists}
-          onClose={() => setManage(false)}
-          onChanged={() => void reloadChecklists()}
-        />
       )}
 
       {people && user.post && <RosterPeople staff={everyone} onClose={() => setPeople(false)} onChanged={() => void reloadStaff()} />}
@@ -1037,169 +969,6 @@ function RosterPeople({ staff, onClose, onChanged }: { staff: Row[]; onClose: ()
           <Button onClick={onClose}>Done</Button>
         </div>
       </div>
-    </Dialog>
-  );
-}
-
-/* ---------- checklists ---------- */
-const BLANK_CHECKLIST = { id: "", name: "", shift_kind: "Day", items: "", active: true };
-
-/**
- * Create and edit shift checklists: a name, the kind of shift and the jobs (one per line, optional time).
- * Used by the roster's edit form; the person sees the jobs in My Day and closes each with a photo.
- */
-function ChecklistManager({ checklists, onClose, onChanged }: { checklists: Row[]; onClose: () => void; onChanged: () => void }) {
-  const user = useUser();
-  const { toast } = useToast();
-  const [draft, setDraft] = useState<typeof BLANK_CHECKLIST | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const edit = (c: Row) => setDraft({ id: String(c.id), name: String(c.name ?? ""), shift_kind: String(c.shift_kind ?? "Any"), items: String(c.items ?? ""), active: c.active !== false });
-  const save = async () => {
-    if (!draft) return;
-    if (!draft.name.trim()) {
-      toast("Give the checklist a name.", "error");
-      return;
-    }
-    if (!draft.items.trim()) {
-      toast("Add at least one job.", "error");
-      return;
-    }
-    setBusy(true);
-    try {
-      const store = getStore();
-      const values = { name: draft.name.trim(), shift_kind: draft.shift_kind, items: draft.items.trim(), active: draft.active };
-      if (draft.id) await store.update("shift-checklists", draft.id, values);
-      else await store.create("shift-checklists", { ...values, created_by: user.staff?.id ?? null });
-      onChanged();
-      setDraft(null);
-      toast("Checklist saved.", "success");
-    } catch (e) {
-      toast(`Could not save: ${(e as Error).message}`, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const remove = async () => {
-    if (!draft?.id) return;
-    if (!window.confirm(`Delete the checklist “${draft.name}”? Days that use it keep their shifts but lose the checklist.`)) return;
-    setBusy(true);
-    try {
-      await getStore().remove("shift-checklists", draft.id);
-      onChanged();
-      setDraft(null);
-      toast("Checklist deleted.", "success");
-    } catch (e) {
-      toast(`Could not delete: ${(e as Error).message}`, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const jobs = draft ? jobsOf(draft.items) : [];
-
-  return (
-    <Dialog open wide onClose={onClose} title={draft ? (draft.id ? "Edit checklist" : "New checklist") : "Shift checklists"}>
-      {!draft ? (
-        <div className="flex flex-col gap-4">
-          <p className="text-xs text-slate-500">
-            A checklist is the list of jobs for a shift. Pick it when you set someone&apos;s shift in the roster: that day the jobs appear in their My Day, and each one is closed with a photo.
-          </p>
-          {(["Day", "Night", "Any"] as const).map((k) => {
-            const list = checklists.filter((c) => String(c.shift_kind) === k);
-            if (!list.length) return null;
-            return (
-              <div key={k}>
-                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#7a5a1f]">{k === "Any" ? "Any shift" : `${k} shift`}</div>
-                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
-                  {list.map((c) => (
-                    <li key={c.id}>
-                      <button type="button" onClick={() => edit(c)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left hover:bg-[#fdfcf9]">
-                        {k === "Night" ? <Moon className="h-4 w-4 text-slate-500" /> : <Sun className="h-4 w-4 text-[#9a7128]" />}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-medium text-navy">{String(c.name)}</span>
-                          <span className="block text-[11px] text-slate-500">
-                            {jobsOf(c.items).length} jobs{c.active === false ? " · not in use" : ""}
-                          </span>
-                        </span>
-                        <Pencil className="h-3.5 w-3.5 text-slate-400" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            );
-          })}
-          {checklists.length === 0 && <p className="rounded-lg border border-dashed border-line px-4 py-6 text-center text-sm text-slate-500">No checklists yet.</p>}
-          <div className="flex justify-between gap-2">
-            <Button variant="secondary" icon={Plus} onClick={() => setDraft({ ...BLANK_CHECKLIST })}>
-              New checklist
-            </Button>
-            <Button onClick={onClose}>Done</Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
-            <label className="block">
-              <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Name</span>
-              <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="e.g. Night shift – Front office" />
-            </label>
-            <div>
-              <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift</span>
-              <div className="inline-flex overflow-hidden rounded-lg border border-line">
-                {(["Day", "Night", "Any"] as const).map((k, i) => (
-                  <button key={k} type="button" onClick={() => setDraft({ ...draft, shift_kind: k })} className={cn("h-10 px-3 text-xs", i > 0 && "border-l border-line", draft.shift_kind === k ? "bg-navy font-medium text-white" : "text-slate-600 hover:bg-slate-50")}>
-                    {k === "Any" ? "Any" : `${k} shift`}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Jobs · one per line, time first if it has one</span>
-            <textarea
-              value={draft.items}
-              onChange={(e) => setDraft({ ...draft, items: e.target.value })}
-              rows={9}
-              placeholder={"21:00 Take handover from day shift\n22:00 Lock main gate and check CCTV\nRound of the property – lights, water, pool"}
-              className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-sm leading-relaxed text-navy outline-none focus:border-[#d7aa60]"
-            />
-          </label>
-          {jobs.length > 0 && (
-            <div className="rounded-lg border border-line bg-[#fbf9f5] p-3">
-              <div className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Preview · {jobs.length} jobs, each closed with a photo</div>
-              <ol className="space-y-1 text-sm text-navy">
-                {jobs.map((j, i) => (
-                  <li key={i} className="flex gap-3">
-                    <span className="w-12 shrink-0 tabular-nums text-slate-400">{j.time ?? "—"}</span>
-                    <span>{j.text}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" className="h-4 w-4 accent-[#17140f]" checked={draft.active} onChange={(e) => setDraft({ ...draft, active: e.target.checked })} /> In use (shown in the roster&apos;s list)
-          </label>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
-            {draft.id ? (
-              <Button variant="ghost" size="sm" icon={Trash2} loading={busy} onClick={() => void remove()}>
-                Delete
-              </Button>
-            ) : (
-              <span />
-            )}
-            <div className="flex gap-2">
-              <Button variant="secondary" onClick={() => setDraft(null)}>
-                Back
-              </Button>
-              <Button loading={busy} onClick={() => void save()}>
-                Save checklist
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </Dialog>
   );
 }

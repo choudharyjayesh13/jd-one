@@ -20,7 +20,6 @@ export function MyShifts({ me, profile }: { me: string | null; profile: Row }) {
   const show = !!me && onRoster(profile);
   const [all, setAll] = useState(false);
   const { rows: roster } = useList(show ? "shift-roster" : null, { filter: { staff_id: me }, range: { date: { gte: today, lte: last } } });
-  const { rows: checklists } = useList(show ? "shift-checklists" : null);
   const { rows: leaves } = useList(show ? "leave-requests" : null, { filter: { staff_id: me, status: "Approved" }, range: { date_to: { gte: today } } });
   if (!show) return null;
 
@@ -69,9 +68,6 @@ export function MyShifts({ me, profile }: { me: string | null; profile: Row }) {
                 </span>
               )}
               {row?.note ? <span className="block text-xs text-slate-500">{String(row.note)}</span> : null}
-              {!sh.off && !lv && row?.checklist_id ? (
-                <span className="mt-0.5 block truncate text-[11px] text-emerald-700">✓ {String(checklists.find((c) => c.id === row.checklist_id)?.name ?? "Checklist")}</span>
-              ) : null}
             </li>
           );
         })}
