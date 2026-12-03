@@ -35,6 +35,7 @@ export const staff = defineEntity({
     { name: "track_location", label: "Duty location", type: "boolean", default: false, readOnly: true, help: "Switched on by the Chairman / Director (HR → Employees). The JD One Android app then shares location from check-in to check-out." },
     { name: "auth_user_id", label: "Login user id", type: "text", help: "Supabase Auth user id (shared mode). Leave blank in local mode." },
     { name: "notes", label: "Notes", type: "textarea" },
+    { name: "on_roster", label: "On shift roster", type: "boolean", default: true, readOnly: true, help: "Switched on/off by the Chairman / Director (HR → Shift roster → Who is on the roster). Off = follows the usual shifts below." },
     { name: "shift1_start", label: "Shift 1 starts", type: "text", default: "07:00", placeholder: "07:00" },
     { name: "shift1_end", label: "Shift 1 ends", type: "text", default: "13:00", placeholder: "13:00" },
     { name: "shift2_start", label: "Shift 2 starts", type: "text", default: "14:00", placeholder: "14:00" },

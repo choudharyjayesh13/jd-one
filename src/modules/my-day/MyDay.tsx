@@ -26,6 +26,7 @@ import { AwardsBanner } from "@/modules/rewards/AwardsBanner";
 import { INCENTIVES, loadAwards } from "@/modules/rewards/rewards";
 import { activeRest, phaseAt, pretty, routineOf } from "@/modules/attendance/shifts";
 import { shiftsForDay } from "@/modules/home/Roster";
+import { MyShifts } from "@/modules/my-day/MyShifts";
 import { greeting } from "@/core/ui/Welcome";
 import { TIMEZONE } from "@/core/format";
 import { ATTENDANCE_LABELS } from "@/modules/attendance/entity";
@@ -257,11 +258,12 @@ export function MyDay() {
               </span>
             </>
           )}
-          {day.changed && !day.off && <span className="text-xs text-[#9a7128]">changed by HR for today</span>}
+          {day.changed && !day.off && <span className="text-xs text-[#9a7128]">changed in the roster for today</span>}
           {rosterRows[0]?.note ? <span className="text-xs text-slate-500">{String(rosterRows[0].note)}</span> : null}
         </div>
       </section>
       <LeaveNotice />
+      <MyShifts me={me} profile={profile} />
       {!me && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-800">
           Your login is not linked to a staff record yet, so your tasks and role cannot be shown. Please ask the office to link it.
