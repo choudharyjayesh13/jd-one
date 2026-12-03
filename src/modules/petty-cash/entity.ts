@@ -3,6 +3,7 @@ import { defineEntity } from "@/core/schema/types";
 import { todayISO } from "@/core/format";
 import { EXPENSE_CATEGORIES } from "@/modules/expenses/entity";
 import { PettyCashSummary } from "./PettyCashSummary";
+import { BulkCashOutHint } from "./BulkCashOut";
 
 export const PETTY_KINDS = ["Cash in", "Cash out"] as const;
 const WRITE_ROLES = ["owner", "manager", "staff", "accounts"] as const;
@@ -26,6 +27,7 @@ export const pettyCash = defineEntity({
   secondarySort: { field: "created_at", dir: "desc" },
   permissions: { create: [...WRITE_ROLES], update: ["owner", "manager", "accounts"], delete: ["owner"] },
   listExtra: PettyCashSummary,
+  formExtra: BulkCashOutHint,
   fields: [
     { name: "date", label: "Date", type: "date", required: true, default: todayISO },
     { name: "business_unit_id", label: "Property", type: "relation", entity: "business-units", required: true },

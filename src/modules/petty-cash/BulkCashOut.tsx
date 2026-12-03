@@ -6,6 +6,8 @@
  * Every line is saved as an ordinary "Cash out" entry, so the balance and reports stay the same.
  */
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { listHref } from "@/core/routes";
 import { Camera, CalendarRange, Layers, Plus, Trash2, X } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
@@ -35,6 +37,32 @@ export function BulkCashOutButton() {
         Bulk cash out
       </Button>
       {open && <BulkCashOut onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** On a new petty-cash entry set to Cash out: switch to Bulk cash out for many bills at once. */
+export function BulkCashOutHint({ values, isNew }: { values: Record<string, unknown>; isNew: boolean }) {
+  const [open, setOpen] = useState(false);
+  const router = useRouter();
+  if (!isNew || values.kind !== "Cash out") return null;
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d7aa60]/60 bg-[#fffaf0] px-4 py-3">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#faf3e3] text-[#9a7128]">
+            <Layers className="h-5 w-5" />
+          </span>
+          <div>
+            <div className="text-sm font-medium text-navy">Many bills or several days?</div>
+            <div className="text-xs text-slate-500">Enter them all at once – one line per bill, each with its date and photo.</div>
+          </div>
+        </div>
+        <Button icon={Layers} onClick={() => setOpen(true)}>
+          Bulk cash out
+        </Button>
+      </div>
+      {open && <BulkCashOut onClose={() => setOpen(false)} onSaved={() => router.push(listHref("petty-cash"))} />}
     </>
   );
 }
@@ -72,7 +100,7 @@ function PhotoCell({ value, onChange }: { value: string | null; onChange: (v: st
   );
 }
 
-function BulkCashOut({ onClose }: { onClose: () => void }) {
+function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () => void }) {
   const user = useUser();
   const { toast } = useToast();
   const today = todayISO();
@@ -127,6 +155,7 @@ function BulkCashOut({ onClose }: { onClose: () => void }) {
       }
       toast(`${saved} cash-out ${saved === 1 ? "entry" : "entries"} saved · ${formatMoney(total)}`, "success");
       onClose();
+      onSaved?.();
     } catch (e) {
       // Keep what is not saved yet on screen so nothing is typed twice.
       setLines((ls) => ls.filter((l) => !filled.slice(0, saved).includes(l)));

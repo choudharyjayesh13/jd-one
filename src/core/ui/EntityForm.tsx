@@ -315,6 +315,7 @@ function GenericEntityForm({ entity, id, prefill, locked = [], only, onSaved, on
         void submit();
       }}
     >
+      {def.formExtra && values && !only && <def.formExtra values={values} isNew={!id} />}
       {id && LOCKED_ENTITIES[entity] && !user.post && (
         <div className="rounded-lg border border-[#e7dcc4] bg-[#faf5ea] px-3 py-2 text-sm text-[#5c4718]">
           This entry is final. Changes go to the Director or Chairman for approval
