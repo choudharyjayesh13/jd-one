@@ -9,7 +9,12 @@
  */
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Camera, ChevronLeft, ChevronRight, Download, FileText, Share2 } from "lucide-react";
+import { Dialog } from "@/core/ui/Dialog";
+import { Field, Input } from "@/core/ui/Input";
+import { useToast } from "@/core/ui/Toast";
+import { shareOrDownload } from "@/core/pdf";
+import { pettyCashStatement } from "./statement";
 import { useRouter } from "next/navigation";
 import { calendarTodayISO, formatMoney, formatMonth, monthRange } from "@/core/format";
 import { useUser } from "@/core/auth/AuthProvider";
@@ -56,6 +61,8 @@ export function PettyCashSummary() {
     return [...set].sort().reverse();
   }, [rows, thisMonth]);
   const name = (id: unknown) => String(staff.find((s) => s.id === id)?.name ?? "");
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const unitName = unit ? String(units.find((u) => u.id === unit)?.name ?? "") : user.unitId ? String(units.find((u) => u.id === user.unitId)?.name ?? "") : units.length === 1 ? String(units[0].name) : "All properties";
 
   return (
     <div>
@@ -86,8 +93,12 @@ export function PettyCashSummary() {
             ))}
           </select>
         )}
+        <div className="ml-auto flex flex-wrap gap-2">
+          <Button variant="secondary" icon={FileText} onClick={() => setPdfOpen(true)}>
+            PDF
+          </Button>
         {canAdd && (
-          <div className="ml-auto flex flex-wrap gap-2">
+          <>
             <Button variant="secondary" icon={ArrowDownLeft} onClick={() => router.push(newHref("petty-cash", { kind: "Cash in", payment_mode: "Bank transfer", purpose: "Petty cash from admin team" }))}>
               Cash in
             </Button>
@@ -95,9 +106,11 @@ export function PettyCashSummary() {
               Cash out
             </Button>
             <BulkCashOutButton />
-          </div>
+          </>
         )}
+        </div>
       </div>
+      {pdfOpen && <PdfDialog rows={mine} month={month} property={unitName} name={name} by={user.name} onClose={() => setPdfOpen(false)} />}
 
       {/* Month summary */}
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -172,5 +185,73 @@ function Ledger({ title, tone, rows, total, name, empty }: { title: string; tone
         Total {title.toLowerCase()}: <b className="ml-1 tabular-nums text-navy">{formatMoney(total)}</b>
       </div>
     </section>
+  );
+}
+
+/** PDF of petty cash for any date range – download, or share straight from the phone (WhatsApp, mail…). */
+function PdfDialog({ rows, month, property, name, by, onClose }: { rows: Row[]; month: string; property: string; name: (id: unknown) => string; by: string; onClose: () => void }) {
+  const { toast } = useToast();
+  const today = calendarTodayISO();
+  const { start, end } = monthRange(month);
+  const [from, setFrom] = useState(start);
+  const [to, setTo] = useState(end > today ? today : end);
+  const [busy, setBusy] = useState<"download" | "share" | null>(null);
+  const inRange = rows.filter((r) => String(r.date) >= from && String(r.date) <= to);
+
+  const make = async (share: boolean) => {
+    if (!from || !to || from > to) return toast("Choose a From date on or before the To date.", "error");
+    setBusy(share ? "share" : "download");
+    try {
+      const blob = pettyCashStatement({ rows, from, to, property, staffName: name, by });
+      const file = `Petty-cash ${property.replace(/[^A-Za-z0-9 ]/g, "").trim()} ${from} to ${to}.pdf`;
+      const how = await shareOrDownload(blob, file, `Petty cash ${from} to ${to}`, share);
+      toast(how === "shared" ? "PDF ready to share." : "PDF downloaded.", "success");
+    } catch (e) {
+      toast(`Could not make the PDF: ${(e as Error).message}`, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+  const quick: [string, string, string][] = [
+    ["This month", monthRange(today.slice(0, 7)).start, today],
+    ["Last month", monthRange(shiftMonth(today.slice(0, 7), -1)).start, monthRange(shiftMonth(today.slice(0, 7), -1)).end],
+    ["Shown month", start, end > today ? today : end],
+  ];
+
+  return (
+    <Dialog open onClose={onClose} title="Petty cash PDF">
+      <div className="flex flex-col gap-4">
+        <p className="text-xs text-slate-500">A statement of {property}: cash in from the admin team, cash out day by day with day totals, and the balance for the dates you choose.</p>
+        <div className="flex flex-wrap gap-2">
+          {quick.map(([l, f, t]) => (
+            <button key={l} type="button" onClick={() => { setFrom(f); setTo(t); }} className={cn("rounded-full border px-3 py-1 text-xs", from === f && to === t ? "border-navy bg-navy text-white" : "border-line text-slate-600 hover:border-[#d7aa60]")}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="From">
+            <Input type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label="To">
+            <Input type="date" value={to} max={today} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+        </div>
+        <div className="rounded-lg bg-[#fbf9f5] px-3 py-2 text-xs text-slate-600">
+          {inRange.length} entries · Cash in {formatMoney(inRange.filter((r) => r.kind === "Cash in").reduce((s, r) => s + amt(r), 0))} · Cash out {formatMoney(inRange.filter((r) => r.kind === "Cash out").reduce((s, r) => s + amt(r), 0))}
+        </div>
+        <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+          <Button variant="secondary" icon={Download} loading={busy === "download"} onClick={() => void make(false)}>
+            Download PDF
+          </Button>
+          <Button icon={Share2} loading={busy === "share"} onClick={() => void make(true)}>
+            Share PDF
+          </Button>
+        </div>
+      </div>
+    </Dialog>
   );
 }
