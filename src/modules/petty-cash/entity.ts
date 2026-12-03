@@ -29,6 +29,7 @@ export const pettyCash = defineEntity({
   secondarySort: { field: "created_at", dir: "desc" },
   permissions: { create: [...WRITE_ROLES], update: ["owner", "manager", "accounts"], delete: ["owner"] },
   listExtra: PettyCashSummary,
+  listExtraOnly: true,
   formExtra: BulkCashOutHint,
   fields: [
     { name: "date", label: "Date", type: "date", required: true, default: todayISO },

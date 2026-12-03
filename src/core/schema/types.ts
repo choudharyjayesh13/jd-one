@@ -217,6 +217,8 @@ export interface EntityDef {
   customForm?: ComponentType<CustomFormProps>;
   /** Rendered above the generic list page (e.g. pending sign-ups on Staff). */
   listExtra?: ComponentType;
+  /** listExtra is the whole list page (e.g. the month-by-month petty cash ledger): no generic list. */
+  listExtraOnly?: boolean;
   /** Shown at the top of the generic form (e.g. "Bulk cash out" on a new petty-cash Cash out). */
   formExtra?: ComponentType<{ values: FieldValues; isNew: boolean }>;
   /** Live hint shown in the form whenever one of `watch` fields changes. */

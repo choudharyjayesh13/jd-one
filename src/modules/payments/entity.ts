@@ -2,6 +2,7 @@ import { IndianRupee } from "lucide-react";
 import { defineEntity } from "@/core/schema/types";
 import { todayISO } from "@/core/format";
 import { recomputeBalance } from "@/modules/bookings/balance";
+import { PaymentsSummary } from "./PaymentsSummary";
 
 export const payments = defineEntity({
   name: "payments",
@@ -24,6 +25,7 @@ export const payments = defineEntity({
     { name: "notes", label: "Notes", type: "textarea" },
   ],
   listColumns: ["date", "amount", "mode", "booking_id", "customer_id", "received_by", "reference"],
+  listExtra: PaymentsSummary,
   hooks: {
     async beforeSave(values, ctx) {
       if (!values.customer_id && values.booking_id) {

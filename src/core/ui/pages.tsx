@@ -36,7 +36,7 @@ function ListInner({ entity }: { entity: string }) {
     <>
       <PageHeader title={def.label} />
       {Extra && <Extra />}
-      <EntityList entity={entity} />
+      {!(Extra && def.listExtraOnly) && <EntityList entity={entity} />}
     </>
   );
 }
