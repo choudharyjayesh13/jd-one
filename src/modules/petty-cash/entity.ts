@@ -30,16 +30,24 @@ export const pettyCash = defineEntity({
   permissions: { create: [...WRITE_ROLES], update: ["owner", "manager", "accounts"], delete: ["owner"] },
   listExtra: PettyCashSummary,
   listExtraOnly: true,
+  hooks: {
+    beforeSave(values) {
+      // Petty cash comes in only from the admin team.
+      if (values.kind === "Cash in") return { ...values, category: "From admin team", payment_mode: values.payment_mode || "Bank transfer" };
+      return { ...values, payment_mode: "Cash" };
+    },
+  },
   formExtra: BulkCashOutHint,
   fields: [
     { name: "date", label: "Date", type: "date", required: true, default: todayISO },
     { name: "business_unit_id", label: "Property", type: "relation", entity: "business-units", required: true },
-    { name: "kind", label: "Type", type: "select", options: PETTY_KINDS, required: true, default: "Cash out" },
+    { name: "kind", label: "Type", type: "select", options: PETTY_KINDS, required: true, default: "Cash out", help: "Cash in = petty cash given by the admin team. Guest payments never go here – they are in Payments." },
     { name: "amount", label: "Amount", type: "money", required: true, min: 1 },
-    // Set per bill in Bulk cash out; not on the single-entry form (petty cash works as before).
-    { name: "payment_mode", label: "Mode", type: "select", options: PETTY_MODES, default: "Cash", hidden: true },
+    // Cash in: how the admin team sent it (Bank transfer / Cash / UPI…). Cash out: set per bill in Bulk cash out.
+    { name: "payment_mode", label: "Received by", type: "select", options: PETTY_MODES, default: "Bank transfer", showIf: (v) => v.kind === "Cash in" },
     { name: "purpose", label: "Purpose", type: "text", required: true, placeholder: "Milk, auto fare, gas refill…" },
-    { name: "category", label: "Category", type: "select", options: ["Top-up from owner", "Guest cash received", ...EXPENSE_CATEGORIES], required: true, default: "Kitchen & food" },
+    // Cash in is always "From admin team" (set on save); the category is only asked for spends.
+    { name: "category", label: "Category", type: "select", options: [...EXPENSE_CATEGORIES], required: true, default: "Kitchen & food", showIf: (v) => v.kind !== "Cash in" },
     { name: "paid_to", label: "Paid to / received from", type: "text" },
     { name: "handled_by", label: "Handled by", type: "relation", entity: "staff", defaultToMe: true },
     { name: "receipt", label: "Receipt photo", type: "file" },

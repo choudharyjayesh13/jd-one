@@ -1,7 +1,7 @@
 /** Loads everything the dashboard sections need in one pass. */
 import type { DataStore } from "@/core/data/types";
 import type { Row } from "@/core/schema/types";
-import { addDays, currentMonth, monthRange, todayISO } from "@/core/format";
+import { addDays, currentMonth, monthRange, todayISO, calendarTodayISO } from "@/core/format";
 import { crmSummary, type CrmSummary } from "@/modules/customers/crm-summary";
 import { OTA_SOURCES } from "@/modules/bookings/entity";
 import { OPEN_STAGES } from "@/modules/leads/options";
@@ -78,8 +78,10 @@ export function dirtyRooms(d: DashboardData) {
 export function pendingRequests(d: DashboardData) {
   return d.paymentRequests.filter((r) => r.status === "Pending" || r.status === "Sent");
 }
+/** Petty cash balance of the current month (cash in from admin − spends); months are not carried over. */
 export function pettyCashBalance(d: DashboardData) {
-  return d.pettyCash.reduce((s, r) => s + (r.kind === "Cash in" ? 1 : -1) * Number(r.amount ?? 0), 0);
+  const month = calendarTodayISO().slice(0, 7);
+  return d.pettyCash.filter((r) => String(r.date).slice(0, 7) === month).reduce((s, r) => s + (r.kind === "Cash in" ? 1 : -1) * Number(r.amount ?? 0), 0);
 }
 /** Tonight's room-only rate per type (latest row wins), for the rate strip. */
 export function ratesTonight(d: DashboardData): { type: string; rate: number | null; note: string | null }[] {
