@@ -1,18 +1,18 @@
 "use client";
 /**
- * Accounts → Petty cash → "Bulk cash out" (Jayesh 3 Dec 2026): many spends at once, e.g. 10–12 days of
- * last month's slips. Pick a start date and the number of days to get one line per day (or add lines by
- * hand), fill purpose, category, amount and a bill photo per line, and save them all together.
+ * Accounts → Petty cash → "Bulk cash out" (Jayesh 3 Dec 2026): many spends at once, e.g. several days of
+ * last month's slips. Day by day: pick the date, fill the entry (purpose, category, amount, mode, bill
+ * photo), "Add entry" for the next one that day, "Add day" for another date; save them all together.
  * Every line is saved as an ordinary "Cash out" entry, so the balance and reports stay the same.
  */
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { listHref } from "@/core/routes";
-import { Camera, CalendarPlus, CalendarRange, Layers, Plus, Trash2, X } from "lucide-react";
+import { Camera, CalendarPlus, Layers, Plus, Trash2, X } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
 import { useUser } from "@/core/auth/AuthProvider";
-import { addDays, formatMoney, todayISO } from "@/core/format";
+import { formatMoney, todayISO } from "@/core/format";
 import { useList } from "@/core/ui/hooks";
 import { useToast } from "@/core/ui/Toast";
 import { Button } from "@/core/ui/Button";
@@ -24,11 +24,13 @@ import { EXPENSE_CATEGORIES } from "@/modules/expenses/entity";
 import { PETTY_MODES } from "./entity";
 
 type Mode = (typeof PETTY_MODES)[number];
-type Line = { key: number; date: string; purpose: string; category: string; paid_to: string; amount: string; mode: Mode; receipt: string | null };
+type Line = { key: number; purpose: string; category: string; paid_to: string; amount: string; mode: Mode; receipt: string | null };
+type Day = { key: number; date: string; lines: Line[] };
 
 const CATEGORIES = EXPENSE_CATEGORIES as readonly string[];
 let seq = 0;
-const line = (date: string, category = "Kitchen & food", mode: Mode = "Cash"): Line => ({ key: ++seq, date, purpose: "", category, paid_to: "", amount: "", mode, receipt: null });
+const line = (category = "Kitchen & food", mode: Mode = "Cash"): Line => ({ key: ++seq, purpose: "", category, paid_to: "", amount: "", mode, receipt: null });
+const day = (date: string, mode: Mode = "Cash"): Day => ({ key: ++seq, date, lines: [line("Kitchen & food", mode)] });
 const dayLabel = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
 const fullDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
@@ -126,58 +128,40 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
   const { rows: staff } = useList("staff", { filter: { active: true }, sort: { field: "name", dir: "asc" } });
   const [unit, setUnit] = useState<string>(user.unitId ?? "");
   const [handledBy, setHandledBy] = useState<string>(String(user.staff?.id ?? ""));
-  const [mode, setMode] = useState<Mode>("Cash");
-  const [from, setFrom] = useState(addDays(today, -9));
-  const [count, setCount] = useState("10");
-  const [extraDate, setExtraDate] = useState(today);
-  const [lines, setLines] = useState<Line[]>([line(today)]);
+  const [days, setDays] = useState<Day[]>([day("")]);
   const [busy, setBusy] = useState(false);
   const unitId = unit || (units.length === 1 ? String(units[0].id) : "");
 
-  const set = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const isBlank = (l: Line) => !l.purpose && !l.amount && !l.receipt;
-  const fillEndRaw = addDays(from, Math.min(62, Math.max(1, Number(count) || 1)) - 1);
-  const fillEnd = fillEndRaw > today ? today : fillEndRaw;
-  const fillDays = () => {
-    const n = Math.min(62, Math.max(1, Number(count) || 0));
-    const add = Array.from({ length: n }, (_, i) => addDays(from, i)).filter((d) => d <= today);
-    setLines((ls) => {
-      const kept = ls.every(isBlank) ? [] : ls;
-      const have = new Set(kept.map((l) => l.date));
-      return [...kept, ...add.filter((d) => !have.has(d)).map((d) => line(d, "Kitchen & food", mode))];
-    });
-  };
-  const addBill = (date: string) => setLines((ls) => [...ls, line(date, ls.filter((l) => l.date === date).slice(-1)[0]?.category, mode)]);
-  const addDate = () => {
-    if (!extraDate || extraDate > today) return;
-    setLines((ls) => [...ls, line(extraDate, "Kitchen & food", mode)]);
-  };
-  const removeDay = (date: string) => setLines((ls) => (ls.some((l) => l.date !== date) ? ls.filter((l) => l.date !== date) : [line(today)]));
-  const setAllMode = (m: Mode) => {
-    setMode(m);
-    setLines((ls) => ls.map((l) => ({ ...l, mode: m })));
-  };
+  const setDay = (dk: number, patch: Partial<Day>) => setDays((ds) => ds.map((d) => (d.key === dk ? { ...d, ...patch } : d)));
+  const setLine = (dk: number, lk: number, patch: Partial<Line>) => setDays((ds) => ds.map((d) => (d.key === dk ? { ...d, lines: d.lines.map((l) => (l.key === lk ? { ...l, ...patch } : l)) } : d)));
+  const addEntry = (dk: number) =>
+    setDays((ds) => ds.map((d) => (d.key === dk ? { ...d, lines: [...d.lines, line(d.lines[d.lines.length - 1]?.category, d.lines[d.lines.length - 1]?.mode)] } : d)));
+  const removeEntry = (dk: number, lk: number) => setDays((ds) => ds.map((d) => (d.key === dk ? { ...d, lines: d.lines.length > 1 ? d.lines.filter((l) => l.key !== lk) : [line()] } : d)));
+  const addDay = () => setDays((ds) => [...ds, day("", ds[ds.length - 1]?.lines.slice(-1)[0]?.mode)]);
+  const removeDay = (dk: number) => setDays((ds) => (ds.length > 1 ? ds.filter((d) => d.key !== dk) : [day("")]));
 
-  // Day-wise: one block per date, oldest first.
-  const dates = [...new Set(lines.map((l) => l.date))].sort();
-  const filled = lines.filter((l) => l.purpose.trim() || Number(l.amount) > 0 || l.receipt);
+  const isFilled = (l: Line) => !!(l.purpose.trim() || Number(l.amount) > 0 || l.receipt);
   const sum = (ls: Line[]) => ls.reduce((n, l) => n + (Number(l.amount) || 0), 0);
-  const total = sum(filled);
-  const byMode = PETTY_MODES.map((m) => ({ m, amt: sum(filled.filter((l) => l.mode === m)) })).filter((x) => x.amt > 0);
-  const dayCount = new Set(filled.map((l) => l.date)).size;
+  const all = days.flatMap((d) => d.lines.filter(isFilled).map((l) => ({ d, l })));
+  const total = sum(all.map((x) => x.l));
+  const byMode = PETTY_MODES.map((m) => ({ m, amt: sum(all.filter((x) => x.l.mode === m).map((x) => x.l)) })).filter((x) => x.amt > 0);
 
   const save = async () => {
     if (!unitId) return toast("Choose the property.", "error");
-    if (!filled.length) return toast("Fill at least one bill.", "error");
-    const bad = filled.find((l) => !l.purpose.trim() || !(Number(l.amount) > 0) || !l.date || l.date > today);
-    if (bad) return toast(`${dayLabel(bad.date)}: ${!bad.purpose.trim() ? "write the purpose" : !(Number(bad.amount) > 0) ? "enter the amount" : "date cannot be in the future"}.`, "error");
+    if (!all.length) return toast("Fill at least one entry.", "error");
+    const noDate = days.find((d) => d.lines.some(isFilled) && !d.date);
+    if (noDate) return toast(`Day ${days.indexOf(noDate) + 1}: choose the date.`, "error");
+    const future = days.find((d) => d.date > today);
+    if (future) return toast(`${dayLabel(future.date)} is in the future.`, "error");
+    const bad = all.find((x) => !x.l.purpose.trim() || !(Number(x.l.amount) > 0));
+    if (bad) return toast(`${dayLabel(bad.d.date)}: ${!bad.l.purpose.trim() ? "write the purpose" : "enter the amount"}.`, "error");
     setBusy(true);
     const done = new Set<number>();
     try {
       const store = getStore();
-      for (const l of [...filled].sort((a, b) => a.date.localeCompare(b.date))) {
+      for (const { d, l } of [...all].sort((a, b) => a.d.date.localeCompare(b.d.date))) {
         await store.create("petty-cash", {
-          date: l.date,
+          date: d.date,
           business_unit_id: unitId,
           kind: "Cash out",
           amount: Number(l.amount),
@@ -196,7 +180,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
       onSaved?.();
     } catch (e) {
       // Keep what is not saved yet on screen so nothing is typed twice.
-      setLines((ls) => ls.filter((l) => !done.has(l.key)));
+      setDays((ds) => ds.map((d) => ({ ...d, lines: d.lines.filter((l) => !done.has(l.key)) })).filter((d) => d.lines.length > 0));
       toast(`${done.size ? `${done.size} saved, then ` : ""}could not save: ${(e as Error).message}`, "error");
     } finally {
       setBusy(false);
@@ -206,10 +190,10 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
   return (
     <Dialog open wide onClose={onClose} title="Bulk cash out">
       <div className="flex flex-col gap-4">
-        <p className="text-xs text-slate-500">Enter many petty-cash spends at once, day by day. Each bill is saved as its own Cash out entry with its date, mode (Cash, UPI, Card, Bank transfer, Cheque) and photo.</p>
+        <p className="text-xs text-slate-500">Day by day: choose the date, fill the entry, then “Add entry” for the next one that day or “Add day” for another date. Save all at the end.</p>
 
         {/* Common */}
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Property" required>
             <Select value={unitId} onChange={(e) => setUnit(e.target.value)} disabled={!!user.unitId}>
               <option value="">Choose…</option>
@@ -230,116 +214,87 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
               ))}
             </Select>
           </Field>
-          <div>
-            <span className="mb-1 block text-sm font-medium text-navy">Mode · all bills</span>
-            <ModeSelect value={mode} onChange={setAllMode} label="Payment mode for all bills" />
-          </div>
         </div>
 
-        {/* Quick fill */}
-        <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#d7aa60]/50 bg-[#fffaf0] p-3">
-          <CalendarRange className="mb-2.5 h-5 w-5 text-[#9a7128]" />
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">From date</span>
-            <Input type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} />
-          </label>
-          <label className="block w-24">
-            <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Days</span>
-            <Input type="number" min={1} max={62} value={count} onChange={(e) => setCount(e.target.value)} />
-          </label>
-          <Button variant="secondary" onClick={fillDays}>
-            Add these days
-          </Button>
-          <span className="pb-2 text-[11px] text-slate-500">
-            {dayLabel(from)} → {dayLabel(fillEnd)}
-          </span>
-        </div>
-
-        {/* Day by day */}
-        <div className="flex flex-col gap-3">
-          {dates.map((d) => {
-            const dayLines = lines.filter((l) => l.date === d);
-            const daySum = sum(dayLines);
+        {/* Days */}
+        <div className="flex flex-col gap-4">
+          {days.map((d, di) => {
+            const daySum = sum(d.lines);
             return (
-              <section key={d} className="overflow-hidden rounded-xl border border-line">
-                <header className="flex flex-wrap items-center gap-3 border-b border-line bg-[#fbf9f5] px-3 py-2">
-                  <div className="flex h-11 w-11 flex-col items-center justify-center rounded-lg border border-[#d7aa60]/50 bg-white leading-none">
-                    <span className="jd-serif text-lg font-semibold text-navy">{d.slice(8, 10)}</span>
-                    <span className="text-[9px] uppercase tracking-[0.12em] text-[#9a7128]">{new Date(`${d}T00:00:00Z`).toLocaleDateString("en-IN", { month: "short", timeZone: "UTC" })}</span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold text-navy">{weekday(d)}</div>
+              <section key={d.key} className="overflow-hidden rounded-xl border border-line shadow-[0_1px_2px_rgba(23,20,15,0.04)]">
+                <header className="flex flex-wrap items-end gap-3 border-b border-line bg-[#fbf9f5] px-4 py-3">
+                  <span className="mb-2 rounded-md bg-navy px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-white">Day {di + 1}</span>
+                  <label className="block">
+                    <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Date</span>
+                    <Input type="date" value={d.date} max={today} onChange={(e) => setDay(d.key, { date: e.target.value })} aria-label={`Day ${di + 1} date`} />
+                  </label>
+                  {d.date && (
+                    <div className="mb-1.5">
+                      <div className="text-sm font-semibold text-navy">{weekday(d.date)}</div>
+                      <div className="text-[11px] text-slate-500">{fullDate(d.date)}</div>
+                    </div>
+                  )}
+                  <div className="mb-1.5 ml-auto text-right">
+                    <div className="text-sm font-semibold tabular-nums text-navy">{formatMoney(daySum)}</div>
                     <div className="text-[11px] text-slate-500">
-                      {fullDate(d)} · {dayLines.length} {dayLines.length === 1 ? "bill" : "bills"}
+                      {d.lines.filter(isFilled).length} {d.lines.filter(isFilled).length === 1 ? "entry" : "entries"}
                     </div>
                   </div>
-                  <span className="text-sm font-semibold tabular-nums text-navy">{formatMoney(daySum)}</span>
-                  <Button variant="ghost" size="sm" icon={Plus} onClick={() => addBill(d)}>
-                    Bill
-                  </Button>
-                  <button type="button" aria-label={`Remove ${fullDate(d)}`} onClick={() => removeDay(d)} className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-white hover:text-red-600">
+                  <button type="button" aria-label={`Remove day ${di + 1}`} onClick={() => removeDay(d.key)} className="mb-1 flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-white hover:text-red-600">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </header>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[860px] text-sm">
-                    <thead>
-                      <tr className="text-left text-[10px] uppercase tracking-[0.18em] text-slate-400">
-                        <th className="px-2 pb-1 pt-2 font-medium">Purpose</th>
-                        <th className="w-[170px] px-2 pb-1 pt-2 font-medium">Category</th>
-                        <th className="w-[130px] px-2 pb-1 pt-2 font-medium">Paid to</th>
-                        <th className="w-[150px] px-2 pb-1 pt-2 font-medium">Mode</th>
-                        <th className="w-[110px] px-2 pb-1 pt-2 text-right font-medium">Amount ₹</th>
-                        <th className="w-[56px] px-2 pb-1 pt-2 font-medium">Bill</th>
-                        <th className="w-8" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {dayLines.map((l, i) => (
-                        <tr key={l.key} className="border-t border-line/60 first:border-0">
-                          <td className="px-2 py-1.5">
-                            <Input value={l.purpose} onChange={(e) => set(l.key, { purpose: e.target.value })} placeholder="Milk, auto fare, gas refill…" aria-label={`${dayLabel(d)} bill ${i + 1} purpose`} />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <Select value={l.category} onChange={(e) => set(l.key, { category: e.target.value })} aria-label={`${dayLabel(d)} bill ${i + 1} category`}>
-                              {CATEGORIES.map((c) => (
-                                <option key={c}>{c}</option>
-                              ))}
-                            </Select>
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <Input value={l.paid_to} onChange={(e) => set(l.key, { paid_to: e.target.value })} placeholder="optional" aria-label={`${dayLabel(d)} bill ${i + 1} paid to`} />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <ModeSelect value={l.mode} onChange={(m) => set(l.key, { mode: m })} label={`${dayLabel(d)} bill ${i + 1} payment mode`} />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <Input type="number" min={1} inputMode="decimal" className="text-right" value={l.amount} onChange={(e) => set(l.key, { amount: e.target.value })} aria-label={`${dayLabel(d)} bill ${i + 1} amount`} />
-                          </td>
-                          <td className="px-2 py-1.5">
-                            <PhotoCell value={l.receipt} onChange={(v) => set(l.key, { receipt: v })} />
-                          </td>
-                          <td className="px-1 py-1.5">
-                            <button type="button" aria-label={`Remove ${dayLabel(d)} bill ${i + 1}`} onClick={() => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== l.key) : [line(today)]))} className="flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-50 hover:text-red-600">
-                              <X className="h-4 w-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+
+                <div className="flex flex-col divide-y divide-line/70">
+                  {d.lines.map((l, i) => (
+                    <div key={l.key} className="grid gap-2 px-4 py-3 sm:grid-cols-[28px_1.6fr_1.2fr_1fr_1fr_110px_44px_32px] sm:items-end">
+                      <span className="hidden pb-2.5 text-xs tabular-nums text-slate-400 sm:block">{i + 1}.</span>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Purpose</span>
+                        <Input value={l.purpose} onChange={(e) => setLine(d.key, l.key, { purpose: e.target.value })} placeholder="Milk, auto fare, gas refill…" />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Category</span>
+                        <Select value={l.category} onChange={(e) => setLine(d.key, l.key, { category: e.target.value })}>
+                          {CATEGORIES.map((c) => (
+                            <option key={c}>{c}</option>
+                          ))}
+                        </Select>
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Paid to</span>
+                        <Input value={l.paid_to} onChange={(e) => setLine(d.key, l.key, { paid_to: e.target.value })} placeholder="optional" />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Mode</span>
+                        <ModeSelect value={l.mode} onChange={(m) => setLine(d.key, l.key, { mode: m })} label={`Day ${di + 1} entry ${i + 1} mode`} />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Amount ₹</span>
+                        <Input type="number" min={1} inputMode="decimal" className="text-right" value={l.amount} onChange={(e) => setLine(d.key, l.key, { amount: e.target.value })} />
+                      </label>
+                      <div>
+                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Bill</span>
+                        <PhotoCell value={l.receipt} onChange={(v) => setLine(d.key, l.key, { receipt: v })} />
+                      </div>
+                      <button type="button" aria-label={`Remove entry ${i + 1}`} onClick={() => removeEntry(d.key, l.key)} className="flex h-10 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-50 hover:text-red-600">
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="border-t border-line bg-white px-4 py-2.5">
+                  <Button variant="ghost" size="sm" icon={Plus} onClick={() => addEntry(d.key)}>
+                    Add entry{d.date ? ` for ${dayLabel(d.date)}` : ""}
+                  </Button>
                 </div>
               </section>
             );
           })}
         </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="block">
-            <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Another date</span>
-            <Input type="date" value={extraDate} max={today} onChange={(e) => setExtraDate(e.target.value)} />
-          </label>
-          <Button variant="secondary" icon={CalendarPlus} onClick={addDate}>
-            Add date
+        <div>
+          <Button variant="secondary" icon={CalendarPlus} onClick={addDay}>
+            Add day
           </Button>
         </div>
 
@@ -353,7 +308,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
                   {x.m} {formatMoney(x.amt)} ·{" "}
                 </span>
               ))}
-              {filled.length} {filled.length === 1 ? "bill" : "bills"} · {dayCount} {dayCount === 1 ? "day" : "days"} · {filled.filter((l) => l.receipt).length} with photo
+              {all.length} {all.length === 1 ? "entry" : "entries"} · {days.filter((d) => d.lines.some(isFilled)).length} days · {all.filter((x) => x.l.receipt).length} with photo
             </div>
           </div>
           <div className="flex gap-2">
