@@ -232,7 +232,8 @@ export function CheckIn() {
   const sh = { s1: dayShift.s1, s2: single ? ([dayShift.s1[1], dayShift.s1[1]] as [string, string]) : dayShift.s2 };
   const phase = phaseAt({ ...(me ?? {}), shift1_start: sh.s1[0], shift1_end: sh.s1[1], shift2_start: sh.s2[0], shift2_end: sh.s2[1] } as Row, now);
   const myRest = activeRest(rests.filter((r) => r.staff_id === staffId), now);
-  const steps = single
+  type Step = { label: string; at: unknown; plan: string; icon: typeof Sun };
+  const steps: Step[] = single
     ? [
         { label: `Check in`, at: today?.checked_in_at, plan: sh.s1[0], icon: Sun },
         { label: `Check out`, at: today?.checked_out_at, plan: sh.s1[1], icon: Moon },
@@ -316,7 +317,7 @@ export function CheckIn() {
         </ol>
 
         {/* Hours and day type */}
-        {today?.checked_in_at && (
+        {!!today?.checked_in_at && (
           <div className={cn("flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm", dayDone ? (workedMin >= 480 ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50") : "border-line bg-slate-50")}>
             <span className="text-navy">
               Worked <b className="tabular-nums">{Math.floor(workedMin / 60)}h {String(workedMin % 60).padStart(2, "0")}m</b>
