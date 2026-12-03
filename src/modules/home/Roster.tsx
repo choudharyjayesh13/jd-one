@@ -73,12 +73,12 @@ const plusHours = (t: string, h: number) => {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 /**
- * Full shift (Jayesh 3 Dec 2026): 8 hours + extra hours: 8+1 up to 8+6 (default 8+2).
+ * Full shift (Jayesh 3 Dec 2026): 8 hours + extra hours: 8+1 up to 8+10 (default 8+2).
  * The end time follows from the start. A break shift is two parts whose timings the person
  * making the roster sets; nothing is filled in for them.
  */
 const BASE_HOURS = 8;
-const EXTRA_CHOICES = [1, 2, 3, 4, 5, 6] as const;
+const EXTRA_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 const DEFAULT_EXTRA = 2;
 const fullFrom = (start: string, extra: number) => ({ s1a: start, s1b: plusHours(start, BASE_HOURS + extra), s2a: "", s2b: "" });
 /** The extra hours of a saved full shift (at least +2). */
@@ -110,6 +110,37 @@ const KIND: Record<Kind, { label: string; bar: string; chip: string }> = {
   late: { label: "Late", bar: "bg-[#2e271d]", chip: "bg-[#ece9e4] text-[#2e271d]" },
 };
 const STRIPES: CSSProperties = { backgroundImage: "repeating-linear-gradient(135deg, rgba(23,20,15,0.045) 0 6px, transparent 6px 12px)" };
+
+/* ---------- teams ---------- */
+/**
+ * The roster is shown in three layers (Jayesh 3 Dec 2026):
+ * Administration – Chairman, Admin Director, Director; Management – managers / HR; Team – everyone else.
+ */
+export type Tier = "admin" | "management" | "team";
+export const TIERS: { key: Tier; label: string; hint: string }[] = [
+  { key: "admin", label: "Administration", hint: "Chairman · Directors" },
+  { key: "management", label: "Management", hint: "Managers" },
+  { key: "team", label: "Team", hint: "Staff" },
+];
+export function tierOf(s: Row, postEmails: Set<string>): Tier {
+  const desig = String(s.designation ?? "").toLowerCase();
+  if (s.role === "owner" || (!!s.email && postEmails.has(String(s.email).toLowerCase())) || /chairman|director/.test(desig)) return "admin";
+  if (["manager", "hr"].includes(String(s.role)) || /manager/.test(desig)) return "management";
+  return "team";
+}
+/** Order inside Administration: Chairman, Admin Director, Director. */
+const adminRank = (s: Row) => {
+  const d = String(s.designation ?? "").toLowerCase();
+  return s.role === "owner" || d.includes("chairman") ? 0 : d.includes("admin director") ? 1 : d.includes("director") ? 2 : 3;
+};
+export function byTier(list: Row[], postEmails: Set<string>) {
+  return TIERS.map((t) => ({
+    ...t,
+    people: list
+      .filter((s) => tierOf(s, postEmails) === t.key)
+      .sort((a, b) => (t.key === "admin" ? adminRank(a) - adminRank(b) : 0) || String(a.name).localeCompare(String(b.name))),
+  })).filter((g) => g.people.length > 0);
+}
 
 /* ---------- access ---------- */
 /** Can the signed-in person change the roster? Same rule as jdone.can_edit_roster() in the database. */
@@ -179,6 +210,7 @@ export function Roster() {
   const { rows: staffRows, loading, reload: reloadStaff } = useList("staff", { filter: { active: true }, sort: { field: "name", dir: "asc" } });
   const { rows: roster, error, reload } = useList("shift-roster", { range: { date: { gte: from, lte: to } } });
   const { rows: leaves } = useList("leave-requests", { filter: { status: "Approved" }, range: { date_to: { gte: from } } });
+  const { rows: posts } = useList("org-posts");
   const [edit, setEdit] = useState<{ staff: Row; date: string; row: Row | null } | null>(null);
   const [form, setForm] = useState({ type: "full" as ShiftType, extra: DEFAULT_EXTRA, s1a: "", s1b: "", s2a: "", s2b: "", note: "", scope: "day" as Scope, weeklyOff: "" });
   const [busy, setBusy] = useState(false);
@@ -187,7 +219,9 @@ export function Roster() {
   if (!canView) return <NoAccess />;
 
   const isWeek = mode === "week";
-  const everyone = staffRows.filter((s) => s.role !== "owner");
+  // Everyone active, the Chairman included (Administration layer).
+  const postEmails = new Set(posts.filter((p) => (p.post === "chairman" || p.post === "director") && p.email).map((p) => String(p.email).toLowerCase()));
+  const everyone = staffRows;
   const rostered = everyone.filter(onRoster);
   const offRoster = everyone.filter((s) => !onRoster(s));
   const cell = (sid: string, date: string) => roster.find((r) => String(r.staff_id) === sid && String(r.date) === date) ?? null;
@@ -401,7 +435,17 @@ export function Roster() {
                   </td>
                 </tr>
               )}
-              {staff.map((s) => {
+              {byTier(staff, postEmails).flatMap((g) => [
+                <tr key={`tier-${g.key}`}>
+                  <td className="sticky left-0 z-10 border-b border-line bg-[#f4efe5] px-4 py-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[#7a5a1f]">{g.label}</span>
+                    <span className="ml-2 text-[11px] text-slate-500">
+                      {g.hint} · {g.people.length}
+                    </span>
+                  </td>
+                  <td colSpan={days.length} className="border-b border-line bg-[#f4efe5]" />
+                </tr>,
+                ...g.people.map((s) => {
                 const total = days.reduce((n, d) => n + dayOf(s, d).minutes, 0);
                 return (
                   <tr key={s.id} className="group/row">
@@ -487,7 +531,8 @@ export function Roster() {
                     })}
                   </tr>
                 );
-              })}
+              }),
+              ])}
             </tbody>
             {staff.length > 0 && (
               <tfoot>
@@ -518,7 +563,7 @@ export function Roster() {
           </span>
         ))}
         <span className="flex items-center gap-1.5">
-          <b className="font-semibold text-navy">Full</b> = {BASE_HOURS} h + 1 to 6 extra hours · <b className="font-semibold text-navy">Break</b> = two parts
+          <b className="font-semibold text-navy">Full</b> = {BASE_HOURS} h + 1 to 10 extra hours · <b className="font-semibold text-navy">Break</b> = two parts
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-[#ee8122]" /> Changed for that day
@@ -582,7 +627,7 @@ export function Roster() {
               <div className="flex flex-col gap-3">
                 <div>
                   <div className="mb-2 text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Shift length · {BASE_HOURS} hours +</div>
-                  <div role="radiogroup" aria-label="Extra hours" className="flex flex-wrap gap-2">
+                  <div role="radiogroup" aria-label="Extra hours" className="grid grid-cols-5 gap-2">
                     {EXTRA_CHOICES.map((x) => (
                       <button
                         key={x}
@@ -590,7 +635,7 @@ export function Roster() {
                         role="radio"
                         aria-checked={form.extra === x}
                         onClick={() => setForm((f) => ({ ...f, extra: x, ...fullFrom(f.s1a || usual.s1[0], x) }))}
-                        className={cn("min-w-[84px] rounded-lg border px-3 py-2 text-left transition", form.extra === x ? "border-[#d7aa60] bg-[#faf5ea]" : "border-line hover:border-[#d7aa60]")}
+                        className={cn("rounded-lg border px-2.5 py-2 text-left transition", form.extra === x ? "border-[#d7aa60] bg-[#faf5ea]" : "border-line hover:border-[#d7aa60]")}
                       >
                         <span className={cn("block text-sm tabular-nums", form.extra === x ? "font-semibold text-navy" : "text-slate-700")}>
                           {BASE_HOURS} + {x}
@@ -816,7 +861,11 @@ function RosterPeople({ staff, onClose, onChanged }: { staff: Row[]; onClose: ()
             <span className="text-center">Roster access</span>
           </div>
           <ul className="min-w-[560px] divide-y divide-line">
-            {staff.map((s) => {
+            {byTier(staff, postEmails).flatMap((g) => [
+              <li key={`tier-${g.key}`} className="bg-[#f4efe5] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.22em] text-[#7a5a1f]">
+                {g.label} <span className="ml-1 font-normal normal-case tracking-normal text-slate-500">· {g.people.length}</span>
+              </li>,
+              ...g.people.map((s) => {
               const mine = rowsOf(s.id);
               const isPost = !!s.email && postEmails.has(String(s.email).toLowerCase());
               const configured = mine.length > 0;
@@ -875,7 +924,8 @@ function RosterPeople({ staff, onClose, onChanged }: { staff: Row[]; onClose: ()
                   </div>
                 </li>
               );
-            })}
+            }),
+            ])}
           </ul>
         </div>
         <div className="flex justify-end">
