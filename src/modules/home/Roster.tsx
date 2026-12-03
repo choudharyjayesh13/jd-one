@@ -73,16 +73,16 @@ const plusHours = (t: string, h: number) => {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 /**
- * Full shift (Jayesh 3 Dec 2026): 8 hours + extra hours, at least +2 (so 10 h), or +3, +4 …
+ * Full shift (Jayesh 3 Dec 2026): 8 hours + extra hours: 8+1 up to 8+6 (default 8+2).
  * The end time follows from the start. A break shift is two parts whose timings the person
  * making the roster sets; nothing is filled in for them.
  */
 const BASE_HOURS = 8;
-const EXTRA_CHOICES = [2, 3, 4, 5, 6] as const;
+const EXTRA_CHOICES = [1, 2, 3, 4, 5, 6] as const;
 const DEFAULT_EXTRA = 2;
 const fullFrom = (start: string, extra: number) => ({ s1a: start, s1b: plusHours(start, BASE_HOURS + extra), s2a: "", s2b: "" });
 /** The extra hours of a saved full shift (at least +2). */
-const extraOf = (a: string, b: string) => Math.max(DEFAULT_EXTRA, Math.round(span(a, b) / 60) - BASE_HOURS);
+const extraOf = (a: string, b: string) => Math.min(EXTRA_CHOICES[EXTRA_CHOICES.length - 1], Math.max(EXTRA_CHOICES[0], Math.round(span(a, b) / 60) - BASE_HOURS));
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /** Whether a staff member is on the roster (switched by the Chairman/Director; on unless switched off). */
@@ -518,7 +518,7 @@ export function Roster() {
           </span>
         ))}
         <span className="flex items-center gap-1.5">
-          <b className="font-semibold text-navy">Full</b> = {BASE_HOURS} h + extra (+{DEFAULT_EXTRA} or more) · <b className="font-semibold text-navy">Break</b> = two parts
+          <b className="font-semibold text-navy">Full</b> = {BASE_HOURS} h + 1 to 6 extra hours · <b className="font-semibold text-navy">Break</b> = two parts
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-1.5 w-1.5 rounded-full bg-[#ee8122]" /> Changed for that day
