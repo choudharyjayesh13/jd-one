@@ -4,6 +4,7 @@ import { todayISO } from "@/core/format";
 import { EXPENSE_CATEGORIES } from "@/modules/expenses/entity";
 import { PettyCashSummary } from "./PettyCashSummary";
 import { BulkCashOutHint } from "./BulkCashOut";
+import { PETTY_LIMIT } from "./limit";
 
 export const PETTY_KINDS = ["Cash in", "Cash out"] as const;
 export const PETTY_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Cheque"] as const;
@@ -32,6 +33,8 @@ export const pettyCash = defineEntity({
   listExtraOnly: true,
   hooks: {
     beforeSave(values) {
+      if (values.kind !== "Cash in" && Number(values.amount) > PETTY_LIMIT)
+        throw new Error(`Petty cash is for spends up to ₹${PETTY_LIMIT.toLocaleString("en-IN")}. Make a voucher for this one (Accounts → Vouchers).`);
       // Petty cash comes in only from the admin team.
       if (values.kind === "Cash in") return { ...values, category: "From admin team", payment_mode: values.payment_mode || "Bank transfer" };
       return { ...values, payment_mode: "Cash" };
@@ -42,7 +45,7 @@ export const pettyCash = defineEntity({
     { name: "date", label: "Date", type: "date", required: true, default: todayISO },
     { name: "business_unit_id", label: "Property", type: "relation", entity: "business-units", required: true },
     { name: "kind", label: "Type", type: "select", options: PETTY_KINDS, required: true, default: "Cash out", help: "Cash in = petty cash given by the admin team. Guest payments never go here – they are in Payments." },
-    { name: "amount", label: "Amount", type: "money", required: true, min: 1 },
+    { name: "amount", label: "Amount", type: "money", required: true, min: 1, help: "Spends up to ₹2,000 only – anything bigger is a voucher." },
     // Cash in: how the admin team sent it (Bank transfer / Cash / UPI…). Cash out: set per bill in Bulk cash out.
     { name: "payment_mode", label: "Received by", type: "select", options: PETTY_MODES, default: "Bank transfer", showIf: (v) => v.kind === "Cash in" },
     { name: "purpose", label: "Purpose", type: "text", required: true, placeholder: "Milk, auto fare, gas refill…" },

@@ -22,6 +22,7 @@ import { toResizedDataUrl } from "@/core/ui/FileInput";
 import { cn } from "@/core/ui/cn";
 import { EXPENSE_CATEGORIES } from "@/modules/expenses/entity";
 import { PETTY_MODES } from "./entity";
+import { PETTY_LIMIT, voucherFor } from "./limit";
 
 type Mode = (typeof PETTY_MODES)[number];
 type Line = { key: number; purpose: string; category: string; paid_to: string; amount: string; mode: Mode; receipt: string | null };
@@ -51,9 +52,22 @@ export function BulkCashOutButton() {
 export function BulkCashOutHint({ values, isNew }: { values: Record<string, unknown>; isNew: boolean }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
-  if (!isNew || values.kind !== "Cash out") return null;
+  if (values.kind !== "Cash out") return null;
+  const over = Number(values.amount) > PETTY_LIMIT;
   return (
     <>
+      {over && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
+          <div>
+            <div className="text-sm font-medium text-rose-800">Above ₹{PETTY_LIMIT.toLocaleString("en-IN")} – this is a voucher, not petty cash</div>
+            <div className="text-xs text-rose-700">Payments over ₹{PETTY_LIMIT.toLocaleString("en-IN")}, cash or online, go from the Chairman&apos;s main account as a Payment Voucher.</div>
+          </div>
+          <Button variant="danger" onClick={() => router.push(voucherFor(values))}>
+            Make voucher
+          </Button>
+        </div>
+      )}
+      {isNew && !over && (
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#d7aa60]/60 bg-[#fffaf0] px-4 py-3">
         <div className="flex items-center gap-3">
           <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#faf3e3] text-[#9a7128]">
@@ -68,6 +82,7 @@ export function BulkCashOutHint({ values, isNew }: { values: Record<string, unkn
           Bulk cash out
         </Button>
       </div>
+      )}
       {open && <BulkCashOut onClose={() => setOpen(false)} onSaved={() => router.push(listHref("petty-cash"))} />}
     </>
   );
@@ -154,6 +169,8 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
     if (noDate) return toast(`Day ${days.indexOf(noDate) + 1}: choose the date.`, "error");
     const future = days.find((d) => d.date > today);
     if (future) return toast(`${dayLabel(future.date)} is in the future.`, "error");
+    const big = all.find((x) => Number(x.l.amount) > PETTY_LIMIT);
+    if (big) return toast(`${dayLabel(big.d.date)}: ₹${Number(big.l.amount).toLocaleString("en-IN")} is above ₹${PETTY_LIMIT.toLocaleString("en-IN")} – make a voucher for it and remove it here.`, "error");
     const bad = all.find((x) => !x.l.purpose.trim() || !(Number(x.l.amount) > 0));
     if (bad) return toast(`${dayLabel(bad.d.date)}: ${!bad.l.purpose.trim() ? "write the purpose" : "enter the amount"}.`, "error");
     setBusy(true);
@@ -191,7 +208,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
   return (
     <Dialog open wide onClose={onClose} title="Bulk cash out">
       <div className="flex flex-col gap-4">
-        <p className="text-xs text-slate-500">Day by day: choose the date, fill the entry, then “Add entry” for the next one that day or “Add day” for another date. Save all at the end.</p>
+        <p className="text-xs text-slate-500">Day by day: choose the date, fill the entry, then “Add entry” for the next one that day or “Add day” for another date. Save all at the end. Each bill up to ₹2,000 – bigger payments are vouchers.</p>
 
         {/* Common */}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -272,7 +289,12 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
                       </label>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Amount ₹</span>
-                        <Input type="number" min={1} inputMode="decimal" className="text-right" value={l.amount} onChange={(e) => setLine(d.key, l.key, { amount: e.target.value })} />
+                        <Input type="number" min={1} max={PETTY_LIMIT} inputMode="decimal" invalid={Number(l.amount) > PETTY_LIMIT} className="text-right" value={l.amount} onChange={(e) => setLine(d.key, l.key, { amount: e.target.value })} />
+                        {Number(l.amount) > PETTY_LIMIT && (
+                          <a href={`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}${voucherFor({ date: d.date, business_unit_id: unitId, amount: l.amount, purpose: l.purpose, paid_to: l.paid_to, payment_mode: l.mode })}`} target="_blank" rel="noreferrer" className="mt-1 block text-[11px] font-medium text-rose-700 underline">
+                            Over ₹2,000 → make voucher
+                          </a>
+                        )}
                       </label>
                       <div>
                         <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Bill</span>
