@@ -78,6 +78,7 @@ export function SalarySheet() {
                   <th className="px-2 py-2.5 text-center font-medium" title="Leave (not paid)">L</th>
                   <th className="px-2 py-2.5 text-center font-medium" title="Absent">A</th>
                   <th className="px-2 py-2.5 text-center font-medium" title="Days gone by with nothing marked">Not marked</th>
+                  <th className="px-2 py-2.5 text-center font-medium" title="Checked in but never checked out – not paid until HR fixes the day">No check-out</th>
                   <th className="px-3 py-2.5 text-right font-medium">Paid days</th>
                   <th className="px-3 py-2.5 text-right font-medium">Per day</th>
                   <th className="px-3 py-2.5 text-right font-medium text-navy">Earned so far</th>
@@ -112,6 +113,7 @@ export function SalarySheet() {
                       <Num n={l.L} tone="text-sky-700" />
                       <Num n={l.A} tone="text-rose-700" />
                       <Num n={l.notMarked} tone="text-rose-700" />
+                      <Num n={l.noCheckout} tone="text-rose-700" />
                       <td className="px-3 py-2.5 text-right tabular-nums">{l.paidDays}</td>
                       <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">{l.salary ? formatMoney(Math.round(l.rate)) : "—"}</td>
                       <td className="px-3 py-2.5 text-right font-semibold tabular-nums text-navy">{formatMoney(l.earned)}</td>
@@ -123,7 +125,7 @@ export function SalarySheet() {
                 })}
                 {lines.length === 0 && (
                   <tr>
-                    <td colSpan={14} className="px-4 py-6 text-center text-slate-500">
+                    <td colSpan={15} className="px-4 py-6 text-center text-slate-500">
                       Nobody worked this month.
                     </td>
                   </tr>
@@ -134,7 +136,7 @@ export function SalarySheet() {
                   <tr className="border-t-2 border-line bg-slate-50 font-semibold text-navy">
                     <td className="sticky left-0 z-10 bg-slate-50 px-4 py-2.5">Total</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(lines.reduce((a, l) => a + l.salary, 0))}</td>
-                    <td colSpan={8} />
+                    <td colSpan={9} />
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(totals.earned)}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(totals.full)}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(totals.paid)}</td>
@@ -151,7 +153,9 @@ export function SalarySheet() {
         <div className="font-semibold text-navy">How it is worked out</div>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Per day = monthly salary ÷ {days} days in {formatMonth(month).split(" ")[0]}.</li>
-          <li>Paid days = Present + half of each Half day + Off. Leave, Absent and days not marked are not paid.</li>
+          <li>Paid days = Present (Full day) + half of each Half day + Off. Leave, Absent and days not marked are not paid.</li>
+          <li>Full day = 8 hours or more between check-in and check-out (both shifts added up); less than 8 hours = Half day. A day with a check-in but no check-out is not paid until it is fixed in HR → Attendance.</li>
+          <li>Each day is credited when it is over – today as soon as the person checks out.</li>
           <li>Earned so far = per day × paid days. It goes up each time attendance is marked – mark missing days in HR → Attendance.</li>
           <li>Paid = salary, advance and settlement entered in Accounts → Salaries paid for this month. Incentive and bonus are not counted here.</li>
         </ul>

@@ -3,6 +3,10 @@
  *   Per-day rate = monthly salary ÷ days in the month.
  *   Paid days    = Present + ½ × Half day + Off (weekly / granted off is paid).
  *   Leave and Absent are not paid. A day nobody marked is not paid either (shown as "Not marked").
+ *   Check-in AND check-out (Jayesh 3 Dec 2026): a day with a check-in but no check-out is not paid
+ *   ("No check-out") until HR fixes it. Full day / Half day follows the hours worked (8 h or more =
+ *   Full day), set by the database when the person checks out (jdone.attendance_day_status).
+ *   Each day is credited once it is over: today counts as soon as the person has checked out.
  *   Earned so far = rate × paid days (up to today).
  *   Full month    = earned so far + rate × the days still to come (if the person is present on all of them).
  *   Balance       = earned so far − salary / advance already paid for that month.
@@ -28,7 +32,17 @@ export type SalaryLine = {
   paid: number;
   balance: number;
   left: boolean;
+  /** Past days checked in but never checked out: not paid. */
+  noCheckout: number;
+  /** Checked in today and not out yet: credited after check-out. */
+  onDuty: boolean;
+  /** Each credited day, newest first. */
+  credits: { date: string; status: string; amount: number; minutes: number | null }[];
 };
+
+const hasPunch = (a: Row) => !!(a.checked_in_at || a.shift2_in_at);
+/** Inside a shift: punched in and not out. */
+export const openPunch = (a: Row | null | undefined) => !!a && ((!!a.checked_in_at && !a.checked_out_at) || (!!a.shift2_in_at && !a.shift2_out_at));
 
 export type SalaryTotals = { earned: number; full: number; paid: number; balance: number; people: number; noSalary: number };
 
@@ -52,13 +66,36 @@ export function computeSalaries(month: string, staff: Row[], pays: Row[], attend
     const mine = attendance.filter((a) => a.staff_id === s.id && String(a.date) >= from && String(a.date) <= to);
     // Days up to today decide what is earned; days already marked ahead (an approved off or leave) count for the full month.
     const c = { P: 0, H: 0, O: 0, L: 0, A: 0 } as Record<string, number>;
+    const worth = (st: string) => (st === "P" || st === "O" ? 1 : st === "H" ? 0.5 : 0);
     let aheadPaid = 0;
+    let noCheckout = 0;
+    let onDuty = false;
+    const credits: SalaryLine["credits"] = [];
     for (const a of mine) {
       const st = String(a.status);
       if (!(st in c)) continue;
-      if (lastDone && String(a.date) <= lastDone) c[st]++;
-      else aheadPaid += st === "P" || st === "O" ? 1 : st === "H" ? 0.5 : 0;
+      const date = String(a.date);
+      if (!lastDone || date > lastDone) {
+        aheadPaid += worth(st);
+        continue;
+      }
+      // Checked in, not out: today it is still running; an earlier day is not paid.
+      if ((st === "P" || st === "H") && hasPunch(a) && openPunch(a)) {
+        if (date === today) {
+          onDuty = true;
+          aheadPaid += 1;
+        } else noCheckout++;
+        continue;
+      }
+      // Today's off / leave / absence is credited once the day is over.
+      if (date === today && !hasPunch(a) && st !== "P" && st !== "H") {
+        aheadPaid += worth(st);
+        continue;
+      }
+      c[st]++;
+      if (worth(st)) credits.push({ date, status: st, amount: Math.round(rate * worth(st)), minutes: a.worked_minutes == null ? null : Number(a.worked_minutes) });
     }
+    credits.sort((x, y) => y.date.localeCompare(x.date));
     const marked = new Set(mine.filter((a) => String(a.date) <= lastDone).map((a) => String(a.date)));
     let passed = 0;
     let ahead = 0;
@@ -71,7 +108,7 @@ export function computeSalaries(month: string, staff: Row[], pays: Row[], attend
     const earned = Math.round(rate * paidDays);
     const full = Math.round(rate * (paidDays + aheadPaid + ahead));
     const paid = payments.filter((p) => p.staff_id === s.id && PAID_KINDS.includes(String(p.kind ?? "Salary"))).reduce((a, p) => a + Number(p.amount ?? 0), 0);
-    lines.push({ staff: s, salary, rate, P: c.P, H: c.H, O: c.O, L: c.L, A: c.A, notMarked: Math.max(passed - marked.size, 0), paidDays, earned, full, paid, balance: earned - paid, left: !s.active });
+    lines.push({ staff: s, salary, rate, P: c.P, H: c.H, O: c.O, L: c.L, A: c.A, notMarked: Math.max(passed - marked.size, 0), paidDays, earned, full, paid, balance: earned - paid, left: !s.active, noCheckout, onDuty, credits });
   }
   lines.sort((a, b) => Number(a.left) - Number(b.left) || b.salary - a.salary || String(a.staff.name).localeCompare(String(b.staff.name)));
   const totals: SalaryTotals = {

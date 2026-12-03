@@ -13,7 +13,8 @@ import { Button } from "@/core/ui/Button";
 import { cn } from "@/core/ui/cn";
 import { photoOfDay } from "@/core/ui/property";
 import { isAdmin } from "@/core/auth/access";
-import { activeRest, nextPunch, phaseAt, pretty, shiftsOf, shift1Review } from "./shifts";
+import { activeRest, nextPunch, phaseAt, pretty, shift1Review } from "./shifts";
+import { shiftsForDay } from "@/modules/home/Roster";
 import { istTime, onTimeLimit } from "@/modules/scoreboard/compute";
 import { useToast } from "@/core/ui/Toast";
 import type { Row } from "@/core/schema/types";
@@ -131,6 +132,15 @@ export function CheckIn() {
     const q = staffId ? store.list("attendance", { filter: { date: calendarTodayISO(), staff_id: staffId } }) : Promise.resolve([] as Row[]);
     void q.then((rows) => setToday(rows[0] ?? null));
   }, [store, staffId, saving]);
+  // Today's roster entry: a full shift (no break) has only one check-in and one check-out.
+  const [rosterToday, setRosterToday] = useState<Row | null>(null);
+  useEffect(() => {
+    if (!staffId) return;
+    void store
+      .list("shift-roster", { filter: { date: calendarTodayISO(), staff_id: staffId } })
+      .then((rows) => setRosterToday(rows[0] ?? null))
+      .catch(() => setRosterToday(null));
+  }, [store, staffId]);
   const loadRests = useCallback(() => store.list("rest-periods", { filter: { date: calendarTodayISO() } }).then(setRests).catch(() => undefined), [store]);
   const [teamAtt, setTeamAtt] = useState<Row[]>([]);
   const [teamTasks, setTeamTasks] = useState<Row[]>([]);
@@ -174,10 +184,18 @@ export function CheckIn() {
      
   }, []);
 
-  const punch = nextPunch(today);
+  const dayShift = shiftsForDay(me, staffId && rosterToday && String(rosterToday.staff_id) === staffId ? rosterToday : null);
+  const single = dayShift.single;
+  const punch = single
+    ? !today?.checked_in_at
+      ? { field: "checked_in_at", selfie: "selfie", label: "Check in · start shift" }
+      : !today.checked_out_at
+        ? { field: "checked_out_at", selfie: "selfie_out", label: "Check out · finish the day" }
+        : null
+    : nextPunch(today);
   const save = async () => {
     if (!staffId) return toast("Choose your name first", "error");
-    if (!punch) return toast("All four punches done for today 👏", "info");
+    if (!punch) return toast(single ? "Checked in and out for today 👏" : "All four punches done for today 👏", "info");
     if (!photo) return toast("Take a selfie first", "error");
     if (!pos) return toast("Location not captured yet — press Retry location", "error");
     setSaving(true);
@@ -211,15 +229,26 @@ export function CheckIn() {
       toast((e as Error).message, "error");
     }
   };
-  const sh = shiftsOf(me);
-  const phase = phaseAt(me, now);
+  const sh = { s1: dayShift.s1, s2: single ? ([dayShift.s1[1], dayShift.s1[1]] as [string, string]) : dayShift.s2 };
+  const phase = phaseAt({ ...(me ?? {}), shift1_start: sh.s1[0], shift1_end: sh.s1[1], shift2_start: sh.s2[0], shift2_end: sh.s2[1] } as Row, now);
   const myRest = activeRest(rests.filter((r) => r.staff_id === staffId), now);
-  const steps = [
-    { label: `Shift 1 in`, at: today?.checked_in_at, plan: sh.s1[0], icon: Sun },
-    { label: `Shift 1 out`, at: today?.checked_out_at, plan: sh.s1[1], icon: Coffee },
-    { label: `Shift 2 in`, at: today?.shift2_in_at, plan: sh.s2[0], icon: Sun },
-    { label: `Shift 2 out`, at: today?.shift2_out_at, plan: sh.s2[1], icon: Moon },
-  ];
+  const steps = single
+    ? [
+        { label: `Check in`, at: today?.checked_in_at, plan: sh.s1[0], icon: Sun },
+        { label: `Check out`, at: today?.checked_out_at, plan: sh.s1[1], icon: Moon },
+      ]
+    : [
+        { label: `Shift 1 in`, at: today?.checked_in_at, plan: sh.s1[0], icon: Sun },
+        { label: `Shift 1 out`, at: today?.checked_out_at, plan: sh.s1[1], icon: Coffee },
+        { label: `Shift 2 in`, at: today?.shift2_in_at, plan: sh.s2[0], icon: Sun },
+        { label: `Shift 2 out`, at: today?.shift2_out_at, plan: sh.s2[1], icon: Moon },
+      ];
+  // Hours worked so far today (closed punches only): 8 h or more = Full day, less = Half day.
+  const workedMin = (() => {
+    const d = (a: unknown, b: unknown) => (a && b ? Math.max(0, (new Date(String(b)).getTime() - new Date(String(a)).getTime()) / 60000) : 0);
+    return Math.floor(d(today?.checked_in_at, today?.checked_out_at) + d(today?.shift2_in_at, today?.shift2_out_at));
+  })();
+  const dayDone = !!today && !punch;
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 pb-10">
@@ -231,7 +260,21 @@ export function CheckIn() {
           <p className="text-sm text-white/70">{now.toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
           <div className="mt-1 text-5xl font-bold tabular-nums sm:text-6xl">{now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</div>
           <p className="mt-2 inline-block rounded-full bg-white/10 px-4 py-1 text-sm">
-            {phase === "before" ? `Shift 1 starts at ${pretty(sh.s1[0])}` : phase === "shift1" ? `Shift 1 · until ${pretty(sh.s1[1])}` : phase === "break" ? `1-hour break (bath & personal work) · Shift 2 at ${pretty(sh.s2[0])}` : phase === "shift2" ? `Shift 2 · until ${pretty(sh.s2[1])}` : "Day finished · see you tomorrow"}
+            {single
+              ? phase === "before"
+                ? `Shift starts at ${pretty(sh.s1[0])}`
+                : phase === "shift1"
+                  ? `Full shift · until ${pretty(sh.s1[1])}`
+                  : "Shift over · remember to check out"
+              : phase === "before"
+                ? `Shift 1 starts at ${pretty(sh.s1[0])}`
+                : phase === "shift1"
+                  ? `Shift 1 · until ${pretty(sh.s1[1])}`
+                  : phase === "break"
+                    ? `Break · Shift 2 at ${pretty(sh.s2[0])}`
+                    : phase === "shift2"
+                      ? `Shift 2 · until ${pretty(sh.s2[1])}`
+                      : "Day finished · see you tomorrow"}
           </p>
         </div>
       </section>
@@ -258,7 +301,7 @@ export function CheckIn() {
         </label>
 
         {/* Shift timeline */}
-        <ol className="grid grid-cols-4 gap-2">
+        <ol className={cn("grid gap-2", single ? "grid-cols-2" : "grid-cols-4")}>
           {steps.map((st, i) => {
             const done = !!st.at;
             const isNext = !done && steps.slice(0, i).every((x) => x.at);
@@ -271,6 +314,21 @@ export function CheckIn() {
             );
           })}
         </ol>
+
+        {/* Hours and day type */}
+        {today?.checked_in_at && (
+          <div className={cn("flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-sm", dayDone ? (workedMin >= 480 ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50") : "border-line bg-slate-50")}>
+            <span className="text-navy">
+              Worked <b className="tabular-nums">{Math.floor(workedMin / 60)}h {String(workedMin % 60).padStart(2, "0")}m</b>
+              {!dayDone && <span className="text-slate-500"> so far · check out to finish the day</span>}
+            </span>
+            {dayDone ? (
+              <span className={cn("rounded-full px-3 py-1 text-xs font-semibold", workedMin >= 480 ? "bg-emerald-600 text-white" : "bg-amber-500 text-white")}>{workedMin >= 480 ? "Full day" : "Half day"}</span>
+            ) : (
+              <span className="text-xs text-slate-500">8 h or more = Full day · less = Half day</span>
+            )}
+          </div>
+        )}
 
         {/* Selfie */}
         <div className="flex items-center gap-4 rounded-2xl bg-slate-50 p-4">
