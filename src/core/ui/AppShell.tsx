@@ -115,7 +115,8 @@ export function useMenu(): { dept: Department; modules: ModuleDef[] }[] {
       DEPARTMENTS.map((dept) => {
         const own = dept.modules.filter((m) => {
           if (m.key === "room-chart") return roomChart.depts.includes(dept.id) || (!user.post && (moduleLevel("room-chart") ?? 0) >= 1);
-          if (m.key === "assign-tasks") return !!user.post || supervisor || taskManager;
+          // Staff duties also holds Extra tasks (was Assign tasks): task givers see it too.
+          if (m.key === "duties") return moduleVisible(m, user, supervisor) || supervisor || taskManager;
           if (m.key === "leads" || m.key === "pipeline" || m.key === "campaign-pipelines" || m.key === "meta-report") return canSeeLeads(user, salesSeat, m.key);
           if (m.key === "meta-sheet") return !!user.post;
           if (m.key === "salaries") return !!user.post || user.role === "owner";

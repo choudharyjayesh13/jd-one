@@ -192,7 +192,6 @@ export const DEPARTMENTS: Department[] = [
       { key: "candidates", label: "Hiring", entity: "candidates" },
       { key: "signup-requests", label: "Sign-up approvals", entity: "signup-requests" },
       { key: "scoreboard", label: "Scoreboard", href: "/scoreboard/" },
-      { key: "assign-tasks", label: "Assign tasks", href: "/assign-tasks/" },
       { key: "task-board", label: "Task board", href: "/task-board/" },
       { key: "tasks", label: "Tasks", entity: "tasks" },
     ],

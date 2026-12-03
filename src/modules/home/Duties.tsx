@@ -1,8 +1,9 @@
 "use client";
 /**
- * HR → Staff duties (/duties/). Each person's work as checklists (Jayesh 3 Dec 2026):
+ * HR → Staff duties (/duties/). Everything staff have to do, in one place (Jayesh 3 Dec 2026):
+ *  - Daily duties: for each person, duties on/off and which checklists they have (every day).
  *  - Checklists: the jobs of a Day shift, a Night shift or any shift, one per line, optional time.
- *  - Who does what: for each person, duties on/off and which checklists they have.
+ *  - Extra tasks: one-off work on top of the duties (was HR → Assign tasks).
  * My Day shows a person their duties for today's shift (Day / Night from the roster; Any always);
  * each job is closed with a stamped photo.
  * Who may change it: the Chairman and the Director, and anyone with "Staff duties" at Edit in Team
@@ -24,6 +25,7 @@ import { NoAccess } from "@/core/ui/AuthGate";
 import { cn } from "@/core/ui/cn";
 import { jobsOf } from "@/modules/attendance/shifts";
 import { byTier } from "./Roster";
+import { ExtraTasks, useCanAssignTasks } from "@/modules/task-board/AssignTasks";
 
 /** Day or Night, from when the shift starts: 6 pm to 5 am = Night. */
 export const shiftKindOf = (start: string): "Day" | "Night" => {
@@ -74,18 +76,30 @@ function Stat({ icon: Icon, label, value, hint }: { icon: typeof Users; label: s
   );
 }
 
-export function StaffDuties() {
+type Tab = "people" | "checklists" | "tasks";
+
+export function StaffDuties({ initialTab }: { initialTab?: Tab }) {
   const user = useUser();
   const { toast } = useToast();
   const { canEdit, canView } = useCanEditDuties();
-  const [tab, setTab] = useState<"people" | "checklists">("people");
+  const canAssign = useCanAssignTasks();
+  const [tab, setTab] = useState<Tab>(initialTab ?? (canView ? "people" : "tasks"));
+  const [openNew, setOpenNew] = useState(0);
   const { rows: staff, loading, reload: reloadStaff } = useList("staff", { filter: { active: true }, sort: { field: "name", dir: "asc" } });
   const { rows: checklists, reload: reloadChecklists } = useList("shift-checklists", { sort: { field: "name", dir: "asc" } });
   const { rows: assignments, reload: reloadAssignments } = useList("staff-duties");
   const { rows: posts } = useList("org-posts");
   const [busy, setBusy] = useState<string | null>(null);
 
-  if (!canView) return <NoAccess />;
+  if (!canView && !canAssign) return <NoAccess />;
+  const tabs = (
+    [
+      ["people", "Daily duties", canView],
+      ["checklists", "Checklists", canView],
+      ["tasks", "Extra tasks", canAssign],
+    ] as const
+  ).filter(([, , ok]) => ok);
+  const current: Tab = tabs.some(([k]) => k === tab) ? tab : tabs[0][0];
 
   const postEmails = new Set(posts.filter((p) => (p.post === "chairman" || p.post === "director") && p.email).map((p) => String(p.email).toLowerCase()));
   const active = checklists.filter((c) => c.active !== false);
@@ -122,33 +136,43 @@ export function StaffDuties() {
 
   return (
     <div>
-      <div className="mb-5">
-        <div className="text-[11px] uppercase tracking-[0.24em] text-[#9a7128]">HR · Staff duties</div>
-        <h1 className="jd-serif mt-1 text-3xl font-semibold text-navy sm:text-4xl">Staff duties</h1>
-        <p className="mt-1 text-sm text-slate-500">Who does what on each shift. Each person sees their duties in My Day and closes every job with a photo.</p>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="text-[11px] uppercase tracking-[0.24em] text-[#9a7128]">HR · Staff duties</div>
+          <h1 className="jd-serif mt-1 text-3xl font-semibold text-navy sm:text-4xl">Staff duties</h1>
+          <p className="mt-1 text-sm text-slate-500">Daily duties for every shift, plus extra tasks when needed. Everything shows in each person&apos;s My Day and is closed with a photo.</p>
+        </div>
+        {canAssign && (
+          <Button
+            icon={Plus}
+            onClick={() => {
+              setTab("tasks");
+              setOpenNew((n) => n + 1);
+            }}
+          >
+            Assign task
+          </Button>
+        )}
       </div>
 
-      <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {current !== "tasks" && <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat icon={ClipboardList} label="Checklists" value={active.length} hint={`${active.filter((c) => c.shift_kind === "Day").length} day · ${active.filter((c) => c.shift_kind === "Night").length} night · ${active.filter((c) => c.shift_kind === "Any").length} any`} />
         <Stat icon={CheckCircle2} label="People with duties" value={withDuties.length} hint={`of ${staff.length} active staff`} />
         <Stat icon={Users} label="Duties switched off" value={staff.filter((s) => s.duties_on === false).length} />
         <Stat icon={ClipboardList} label="Jobs given out" value={assignments.reduce((n, a) => n + jobsOf(checklists.find((c) => c.id === a.checklist_id)?.items).length, 0)} hint="across everyone's checklists" />
-      </div>
+      </div>}
 
       <div role="tablist" aria-label="Staff duties" className="mb-4 inline-flex rounded-lg bg-[#17140f]/[0.05] p-0.5">
-        {(
-          [
-            ["people", "Who does what"],
-            ["checklists", "Checklists"],
-          ] as const
-        ).map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("min-h-9 rounded-md px-4 text-xs font-medium uppercase tracking-[0.14em] transition", tab === k ? "bg-white text-navy shadow-sm" : "text-slate-500 hover:text-navy")}>
+        {tabs.map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={current === k} onClick={() => setTab(k)} className={cn("min-h-9 rounded-md px-4 text-xs font-medium uppercase tracking-[0.14em] transition", current === k ? "bg-white text-navy shadow-sm" : "text-slate-500 hover:text-navy")}>
             {l}
           </button>
         ))}
       </div>
 
-      {tab === "checklists" ? (
+      {current === "tasks" ? (
+        <ExtraTasks openNew={openNew} />
+      ) : current === "checklists" ? (
         <ChecklistsPanel checklists={checklists} canEdit={canEdit} onChanged={() => void reloadChecklists()} />
       ) : loading ? (
         <Loading />
@@ -245,9 +269,9 @@ export function StaffDuties() {
           </table>
         </div>
       )}
-      <p className="mt-3 text-[11px] text-slate-500">
+      {current === "people" && <p className="mt-3 text-[11px] text-slate-500">
         <Sun className="mr-1 inline h-3 w-3" /> Day shift checklists show when the shift starts before 6 pm · <Moon className="mx-1 inline h-3 w-3" /> Night shift ones when it starts at 6 pm or later · “Any” ones every working day. Days off and leave have no duties.
-      </p>
+      </p>}
     </div>
   );
 }
