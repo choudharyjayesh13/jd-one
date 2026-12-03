@@ -6,12 +6,13 @@ import { PettyCashSummary } from "./PettyCashSummary";
 import { BulkCashOutHint } from "./BulkCashOut";
 
 export const PETTY_KINDS = ["Cash in", "Cash out"] as const;
+export const PETTY_MODES = ["Cash", "UPI", "Card", "Bank transfer", "Cheque"] as const;
 const WRITE_ROLES = ["owner", "manager", "staff", "accounts"] as const;
 
 /**
  * Petty cash ledger per property: cash handed to the front desk (Cash in) and
- * small spends (Cash out), each paid by Cash or Online. Cash in hand = Σ cash in − Σ cash out
- * (Cash only), shown above the list.
+ * small spends (Cash out). Balance = Σ in − Σ out, shown above the list. Bulk cash out also
+ * records how each bill was paid (Cash, UPI, Card, Bank transfer, Cheque).
  * Bigger vendor bills belong under Expenses.
  */
 export const pettyCash = defineEntity({
@@ -34,7 +35,8 @@ export const pettyCash = defineEntity({
     { name: "business_unit_id", label: "Property", type: "relation", entity: "business-units", required: true },
     { name: "kind", label: "Type", type: "select", options: PETTY_KINDS, required: true, default: "Cash out" },
     { name: "amount", label: "Amount", type: "money", required: true, min: 1 },
-    { name: "payment_mode", label: "Paid by", type: "select", options: ["Cash", "Online"], required: true, default: "Cash", help: "Cash comes out of the cash in hand; Online (UPI / card / bank) does not." },
+    // Set per bill in Bulk cash out; not on the single-entry form (petty cash works as before).
+    { name: "payment_mode", label: "Mode", type: "select", options: PETTY_MODES, default: "Cash", hidden: true },
     { name: "purpose", label: "Purpose", type: "text", required: true, placeholder: "Milk, auto fare, gas refill…" },
     { name: "category", label: "Category", type: "select", options: ["Top-up from owner", "Guest cash received", ...EXPENSE_CATEGORIES], required: true, default: "Kitchen & food" },
     { name: "paid_to", label: "Paid to / received from", type: "text" },

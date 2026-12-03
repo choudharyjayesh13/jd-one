@@ -8,7 +8,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { listHref } from "@/core/routes";
-import { Banknote, Camera, CalendarPlus, CalendarRange, Layers, Plus, Smartphone, Trash2, X } from "lucide-react";
+import { Camera, CalendarPlus, CalendarRange, Layers, Plus, Trash2, X } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
 import { useUser } from "@/core/auth/AuthProvider";
@@ -21,8 +21,9 @@ import { Field, Input, Select } from "@/core/ui/Input";
 import { toResizedDataUrl } from "@/core/ui/FileInput";
 import { cn } from "@/core/ui/cn";
 import { EXPENSE_CATEGORIES } from "@/modules/expenses/entity";
+import { PETTY_MODES } from "./entity";
 
-type Mode = "Cash" | "Online";
+type Mode = (typeof PETTY_MODES)[number];
 type Line = { key: number; date: string; purpose: string; category: string; paid_to: string; amount: string; mode: Mode; receipt: string | null };
 
 const CATEGORIES = EXPENSE_CATEGORIES as readonly string[];
@@ -103,23 +104,17 @@ function PhotoCell({ value, onChange }: { value: string | null; onChange: (v: st
   );
 }
 
-function ModeToggle({ value, onChange, label }: { value: Mode; onChange: (m: Mode) => void; label: string }) {
+const MODE_TONE: Record<string, string> = { Cash: "text-emerald-700", UPI: "text-violet-700", Card: "text-sky-700", "Bank transfer": "text-indigo-700", Cheque: "text-amber-700" };
+
+function ModeSelect({ value, onChange, label }: { value: Mode; onChange: (m: Mode) => void; label: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex overflow-hidden rounded-lg border border-line">
-      {(["Cash", "Online"] as const).map((m, i) => (
-        <button
-          key={m}
-          type="button"
-          role="radio"
-          aria-checked={value === m}
-          onClick={() => onChange(m)}
-          className={cn("flex h-10 items-center gap-1 px-2.5 text-xs", i > 0 && "border-l border-line", value === m ? (m === "Cash" ? "bg-emerald-600 font-medium text-white" : "bg-sky-600 font-medium text-white") : "text-slate-600 hover:bg-slate-50")}
-        >
-          {m === "Cash" ? <Banknote className="h-3.5 w-3.5" /> : <Smartphone className="h-3.5 w-3.5" />}
+    <Select value={value} onChange={(e) => onChange(e.target.value as Mode)} aria-label={label} className={cn("font-medium", MODE_TONE[value])}>
+      {PETTY_MODES.map((m) => (
+        <option key={m} value={m}>
           {m}
-        </button>
+        </option>
       ))}
-    </div>
+    </Select>
   );
 }
 
@@ -168,8 +163,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
   const filled = lines.filter((l) => l.purpose.trim() || Number(l.amount) > 0 || l.receipt);
   const sum = (ls: Line[]) => ls.reduce((n, l) => n + (Number(l.amount) || 0), 0);
   const total = sum(filled);
-  const cashTotal = sum(filled.filter((l) => l.mode === "Cash"));
-  const onlineTotal = sum(filled.filter((l) => l.mode === "Online"));
+  const byMode = PETTY_MODES.map((m) => ({ m, amt: sum(filled.filter((l) => l.mode === m)) })).filter((x) => x.amt > 0);
   const dayCount = new Set(filled.map((l) => l.date)).size;
 
   const save = async () => {
@@ -212,7 +206,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
   return (
     <Dialog open wide onClose={onClose} title="Bulk cash out">
       <div className="flex flex-col gap-4">
-        <p className="text-xs text-slate-500">Enter many petty-cash spends at once, day by day. Each bill is saved as its own Cash out entry with its date, payment mode and photo.</p>
+        <p className="text-xs text-slate-500">Enter many petty-cash spends at once, day by day. Each bill is saved as its own Cash out entry with its date, mode (Cash, UPI, Card, Bank transfer, Cheque) and photo.</p>
 
         {/* Common */}
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
@@ -237,8 +231,8 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
             </Select>
           </Field>
           <div>
-            <span className="mb-1 block text-sm font-medium text-navy">Paid by · all bills</span>
-            <ModeToggle value={mode} onChange={setAllMode} label="Payment mode for all bills" />
+            <span className="mb-1 block text-sm font-medium text-navy">Mode · all bills</span>
+            <ModeSelect value={mode} onChange={setAllMode} label="Payment mode for all bills" />
           </div>
         </div>
 
@@ -294,7 +288,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
                         <th className="px-2 pb-1 pt-2 font-medium">Purpose</th>
                         <th className="w-[170px] px-2 pb-1 pt-2 font-medium">Category</th>
                         <th className="w-[130px] px-2 pb-1 pt-2 font-medium">Paid to</th>
-                        <th className="w-[170px] px-2 pb-1 pt-2 font-medium">Paid by</th>
+                        <th className="w-[150px] px-2 pb-1 pt-2 font-medium">Mode</th>
                         <th className="w-[110px] px-2 pb-1 pt-2 text-right font-medium">Amount ₹</th>
                         <th className="w-[56px] px-2 pb-1 pt-2 font-medium">Bill</th>
                         <th className="w-8" />
@@ -317,7 +311,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
                             <Input value={l.paid_to} onChange={(e) => set(l.key, { paid_to: e.target.value })} placeholder="optional" aria-label={`${dayLabel(d)} bill ${i + 1} paid to`} />
                           </td>
                           <td className="px-2 py-1.5">
-                            <ModeToggle value={l.mode} onChange={(m) => set(l.key, { mode: m })} label={`${dayLabel(d)} bill ${i + 1} paid by`} />
+                            <ModeSelect value={l.mode} onChange={(m) => set(l.key, { mode: m })} label={`${dayLabel(d)} bill ${i + 1} payment mode`} />
                           </td>
                           <td className="px-2 py-1.5">
                             <Input type="number" min={1} inputMode="decimal" className="text-right" value={l.amount} onChange={(e) => set(l.key, { amount: e.target.value })} aria-label={`${dayLabel(d)} bill ${i + 1} amount`} />
@@ -354,7 +348,12 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
           <div>
             <div className="jd-serif text-2xl font-semibold text-navy">{formatMoney(total)}</div>
             <div className="text-xs text-slate-600">
-              <span className="text-emerald-700">Cash {formatMoney(cashTotal)}</span> · <span className="text-sky-700">Online {formatMoney(onlineTotal)}</span> · {filled.length} {filled.length === 1 ? "bill" : "bills"} · {dayCount} {dayCount === 1 ? "day" : "days"} · {filled.filter((l) => l.receipt).length} with photo
+              {byMode.map((x) => (
+                <span key={x.m} className={MODE_TONE[x.m]}>
+                  {x.m} {formatMoney(x.amt)} ·{" "}
+                </span>
+              ))}
+              {filled.length} {filled.length === 1 ? "bill" : "bills"} · {dayCount} {dayCount === 1 ? "day" : "days"} · {filled.filter((l) => l.receipt).length} with photo
             </div>
           </div>
           <div className="flex gap-2">
