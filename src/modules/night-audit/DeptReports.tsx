@@ -12,7 +12,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, FilePlus2, Eye, RefreshCw } fr
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
 import { useUser } from "@/core/auth/AuthProvider";
-import { addDays, formatDate, formatDateTime, todayISO } from "@/core/format";
+import { addDays, calendarTodayISO, formatDate, formatDateTime, todayISO } from "@/core/format";
 import { useList } from "@/core/ui/hooks";
 import { useToast } from "@/core/ui/Toast";
 import { Button } from "@/core/ui/Button";
@@ -186,7 +186,7 @@ export function DateBar({ date, setDate }: { date: string; setDate: (d: string) 
       <Button variant="secondary" size="sm" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}>
         <ChevronLeft className="h-4 w-4" />
       </Button>
-      <Input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value || today)} className="w-auto" />
+      <Input type="date" value={date} max={calendarTodayISO() > today ? calendarTodayISO() : today} onChange={(e) => setDate(e.target.value || today)} className="w-auto" />
       <Button variant="secondary" size="sm" aria-label="Next day" disabled={date >= today} onClick={() => setDate(addDays(date, 1))}>
         <ChevronRight className="h-4 w-4" />
       </Button>

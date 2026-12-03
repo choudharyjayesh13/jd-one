@@ -9,7 +9,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { DataStore } from "@/core/data/types";
 import type { Row } from "@/core/schema/types";
-import { formatMoney, todayISO } from "@/core/format";
+import { calendarTodayISO, formatMoney, todayISO } from "@/core/format";
 import { viewHref } from "@/core/routes";
 import { Loading } from "@/core/ui/misc";
 import { cn } from "@/core/ui/cn";
@@ -221,7 +221,7 @@ export function TodaySection() {
         <button type="button" onClick={() => setDay(shiftDay(day, -1))} className="rounded-lg border border-line bg-white p-2" aria-label="Previous day">
           <ChevronLeft className="h-4 w-4" />
         </button>
-        <input type="date" value={day} max={today} onChange={(e) => e.target.value && setDay(e.target.value)} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm" />
+        <input type="date" value={day} max={calendarTodayISO() > today ? calendarTodayISO() : today} onChange={(e) => e.target.value && setDay(e.target.value)} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm" />
         <button type="button" disabled={isToday} onClick={() => setDay(shiftDay(day, 1))} className="rounded-lg border border-line bg-white p-2 disabled:opacity-40" aria-label="Next day">
           <ChevronRight className="h-4 w-4" />
         </button>
