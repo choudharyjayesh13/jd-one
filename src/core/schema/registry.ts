@@ -75,7 +75,7 @@ import { leaveRequests } from "@/modules/leave/entity";
 import { locationPings } from "@/modules/location/entity";
 import { meterReadings } from "@/modules/meter/entity";
 import { editRequests } from "@/modules/edit-requests/entity";
-import { homeCards, shiftRoster } from "@/modules/home/entity";
+import { homeCards, shiftChecklists, shiftRoster } from "@/modules/home/entity";
 
 export const entities: EntityDef[] = [
   businessUnits,
@@ -155,6 +155,7 @@ export const entities: EntityDef[] = [
   editRequests,
   homeCards,
   shiftRoster,
+  shiftChecklists,
 ];
 
 const byName = new Map(entities.map((e) => [e.name, e]));

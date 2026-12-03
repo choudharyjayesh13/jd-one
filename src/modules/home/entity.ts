@@ -1,4 +1,4 @@
-import { LayoutGrid, CalendarDays } from "lucide-react";
+import { LayoutGrid, CalendarDays, CheckCircle2 } from "lucide-react";
 import { defineEntity } from "@/core/schema/types";
 
 /** Which departments see each Home card (Administration → Home cards). */
@@ -41,6 +41,32 @@ export const shiftRoster = defineEntity({
     { name: "shift2_start", label: "Shift 2 starts", type: "text" },
     { name: "shift2_end", label: "Shift 2 ends", type: "text" },
     { name: "note", label: "Note", type: "text" },
+    { name: "checklist_id", label: "Checklist", type: "relation", entity: "shift-checklists" },
   ],
   listColumns: ["date", "staff_id", "off"],
+});
+
+/**
+ * Shift checklists (HR → Shift roster → Checklists): the jobs of a kind of shift, one per line,
+ * optionally with a time ("22:00 Lock main gate"). Put on a person's day in the roster; that day the
+ * jobs appear in their My Day task sheet and each is closed with a stamped photo.
+ */
+export const shiftChecklists = defineEntity({
+  name: "shift-checklists",
+  label: "Shift checklists",
+  labelSingular: "Shift checklist",
+  icon: CheckCircle2,
+  table: "shift_checklists",
+  teams: ["hr"],
+  hidden: true,
+  titleField: "name",
+  searchFields: ["name", "items"],
+  defaultSort: { field: "name", dir: "asc" },
+  fields: [
+    { name: "name", label: "Name", type: "text", required: true },
+    { name: "shift_kind", label: "Shift", type: "select", options: ["Day", "Night", "Any"], default: "Any" },
+    { name: "items", label: "Jobs (one per line)", type: "textarea" },
+    { name: "active", label: "Active", type: "boolean", default: true },
+  ],
+  listColumns: ["name", "shift_kind", "active"],
 });

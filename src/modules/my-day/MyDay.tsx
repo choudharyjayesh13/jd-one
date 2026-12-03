@@ -107,13 +107,14 @@ export function MyDay() {
 
   const { rows: meRows } = useList(me ? "staff" : null, { filter: { id: me } });
   const { rows: attendance } = useList(me ? "attendance" : null, { filter: { date: today, staff_id: me } });
-  const { rows: tasks, reload: reloadTasks } = useList(me ? "tasks" : null, { filter: { assigned_to: me } });
+  const { rows: tasks, reload: reloadTasks, loading: tasksLoading } = useList(me ? "tasks" : null, { filter: { assigned_to: me } });
   const { rows: tickets } = useList("tickets");
   const { rows: bookings } = useList("bookings", { filter: unitId ? { business_unit_id: unitId } : {} });
   const { rows: reports } = useList("daily-reports", { filter: unitId ? { business_unit_id: unitId } : {}, sort: { field: "date", dir: "desc" }, limit: 1 });
   const { rows: units } = useList("business-units");
   const { rows: rests } = useList(me ? "rest-periods" : null, { filter: { date: today, staff_id: me } });
-  const { rows: rosterRows } = useList(me ? "shift-roster" : null, { filter: { date: today, staff_id: me } });
+  const { rows: rosterRows, loading: rosterLoading } = useList(me ? "shift-roster" : null, { filter: { date: today, staff_id: me } });
+  const { rows: checklists, loading: checklistsLoading } = useList(me ? "shift-checklists" : null);
   const { rows: allStaff } = useList("staff");
   const { rows: payRows } = useList(me ? "staff-pay" : null, { filter: { staff_id: me } });
   const pay = payRows[0] ?? null;
@@ -142,7 +143,13 @@ export function MyDay() {
 
   const profile: Row = meRows[0] ?? user.staff ?? ({} as Row);
   const att = attendance[0] ?? null;
-  const routine = routineOf(profile);
+  // Today's shift checklist from the roster: its jobs join the daily routine and are closed with a photo.
+  const todayRoster = rosterRows[0] ?? null;
+  const checklist = todayRoster?.checklist_id && !todayRoster.off ? (checklists.find((c) => c.id === todayRoster.checklist_id) ?? null) : null;
+  const routine: { time: string | null; text: string; checklist?: string }[] = [
+    ...routineOf(profile),
+    ...(checklist ? routineOf({ daily_routine: checklist.items } as Row).map((r) => ({ ...r, checklist: String(checklist.name) })) : []),
+  ];
   const day = shiftsForDay(profile, rosterRows[0] ?? null);
   const shifts = { s1: day.s1, s2: day.s2 };
   // Today's timings (roster first, then the usual ones) drive the "now" phase as well.
@@ -153,17 +160,17 @@ export function MyDay() {
 
   // Turn the daily routine into today's tasks once a day, so each one is completed with a stamped photo.
   useEffect(() => {
-    if (!me || routineMade.current || !meRows[0] || routine.length === 0) return;
+    if (!me || routineMade.current || !meRows[0] || tasksLoading || rosterLoading || checklistsLoading || routine.length === 0) return;
     routineMade.current = true;
     const existing = new Set(tasks.filter((t) => t.due === today && t.routine_key).map((t) => String(t.routine_key)));
     const missing = routine.filter((r) => !existing.has(`${r.time ?? ""}|${r.text}`));
     if (!missing.length) return;
     void Promise.all(
       missing.map((r) =>
-        getStore().create("tasks", { title: r.text, business_unit_id: unitId, type: "Routine", priority: "Medium", assigned_to: me, due: today, status: "Open", points: 1, routine_key: `${r.time ?? ""}|${r.text}`, notes: r.time ? `Daily routine · ${r.time}` : "Daily routine", created_by: me }),
+        getStore().create("tasks", { title: r.text, business_unit_id: unitId, type: "Routine", priority: "Medium", assigned_to: me, due: today, status: "Open", points: 1, routine_key: `${r.time ?? ""}|${r.text}`, notes: r.checklist ? `Checklist · ${r.checklist}${r.time ? ` · ${r.time}` : ""}` : r.time ? `Daily routine · ${r.time}` : "Daily routine", created_by: me }),
       ),
     ).then(() => reloadTasks()).catch(() => undefined);
-  }, [me, meRows, routine, tasks, today, unitId, reloadTasks]);
+  }, [me, meRows, routine, tasks, today, unitId, reloadTasks, tasksLoading, rosterLoading, checklistsLoading]);
   const open = tasks.filter((t) => t.status !== "Done");
   const myTasks = open.filter((t) => !t.due || String(t.due) <= today).sort((a, b) => String(a.due ?? "9").localeCompare(String(b.due ?? "9")));
   const upcoming = open.filter((t) => t.due && String(t.due) > today).sort((a, b) => String(a.due).localeCompare(String(b.due)));
@@ -294,6 +301,11 @@ export function MyDay() {
           <div>
             <h2 className="text-base font-semibold text-navy">My daily task sheet</h2>
             <p className="text-xs text-slate-500">Your day every day — complete each job with a photo. Rest time is only for those who did Shift 1 well: on time, IN &amp; OUT marked, every Shift 1 job done.</p>
+            {checklist && (
+              <p className="mt-2 inline-flex items-center gap-2 rounded-lg border border-[#d7aa60]/60 bg-[#faf5ea] px-3 py-1.5 text-xs text-[#7a5a1f]">
+                <b className="font-semibold">Today&apos;s checklist:</b> {String(checklist.name)} · close each job with a photo
+              </p>
+            )}
           </div>
           <span className="rounded-full bg-navy px-3 py-1 text-xs font-semibold text-white">
             {phase === "before" ? `Day starts ${pretty(shifts.s1[0])}` : phase === "shift1" ? "Now: Shift 1" : phase === "break" ? "Now: break (bath & personal work)" : phase === "shift2" ? "Now: Shift 2" : "Day finished"}
@@ -301,7 +313,7 @@ export function MyDay() {
         </header>
         <div className="grid gap-3 p-5 sm:p-6 md:grid-cols-3">
           {[
-            { key: "s1", title: `${day.single ? "Full shift" : "Shift 1"} · ${pretty(shifts.s1[0])} – ${pretty(shifts.s1[1])}`, active: phase === "shift1", items: open.concat(tasks.filter((t) => t.status === "Done" && t.due === today)).filter((t) => t.due === today && (!String(t.routine_key ?? "").split("|")[0] || String(t.routine_key).split("|")[0] < shifts.s1[1])) },
+            { key: "s1", title: `${day.single ? "Full shift" : "Shift 1"} · ${pretty(shifts.s1[0])} – ${pretty(shifts.s1[1])}`, active: phase === "shift1", items: open.concat(tasks.filter((t) => t.status === "Done" && t.due === today)).filter((t) => t.due === today && (day.single || !String(t.routine_key ?? "").split("|")[0] || String(t.routine_key).split("|")[0] < shifts.s1[1])) },
             { key: "br", title: `Break · ${pretty(shifts.s1[1])} – ${pretty(shifts.s2[0])}`, active: phase === "break", items: [] as Row[] },
             { key: "s2", title: `Shift 2 · ${pretty(shifts.s2[0])} – ${pretty(shifts.s2[1])}`, active: phase === "shift2", items: open.concat(tasks.filter((t) => t.status === "Done" && t.due === today)).filter((t) => t.due === today && String(t.routine_key ?? "").split("|")[0] >= shifts.s1[1]) },
           ]
