@@ -24,7 +24,7 @@ import { PropertyStrip } from "@/core/ui/property";
 import { CompleteTaskDialog } from "@/core/ui/CompleteTask";
 import { AwardsBanner } from "@/modules/rewards/AwardsBanner";
 import { INCENTIVES, loadAwards } from "@/modules/rewards/rewards";
-import { activeRest, phaseAt, pretty, routineOf } from "@/modules/attendance/shifts";
+import { activeRest, jobsOf, phaseAt, pretty, routineOf } from "@/modules/attendance/shifts";
 import { shiftsForDay } from "@/modules/home/Roster";
 import { MyShifts } from "@/modules/my-day/MyShifts";
 import { MyEarnings } from "@/modules/salaries/MyEarnings";
@@ -148,7 +148,7 @@ export function MyDay() {
   const checklist = todayRoster?.checklist_id && !todayRoster.off ? (checklists.find((c) => c.id === todayRoster.checklist_id) ?? null) : null;
   const routine: { time: string | null; text: string; checklist?: string }[] = [
     ...routineOf(profile),
-    ...(checklist ? routineOf({ daily_routine: checklist.items } as Row).map((r) => ({ ...r, checklist: String(checklist.name) })) : []),
+    ...(checklist ? jobsOf(checklist.items).map((r) => ({ ...r, checklist: String(checklist.name) })) : []),
   ];
   const day = shiftsForDay(profile, rosterRows[0] ?? null);
   const shifts = { s1: day.s1, s2: day.s2 };

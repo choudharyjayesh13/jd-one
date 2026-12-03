@@ -40,6 +40,10 @@ export function routineOf(s: Row | null | undefined): { time: string | null; tex
       return m ? { time: m[1].replace(".", ":").padStart(5, "0"), text: m[2] } : { time: null, text: l };
     });
 }
+/** The jobs of a shift checklist (same "HH:MM job" lines as the daily routine). */
+export function jobsOf(items: unknown): { time: string | null; text: string }[] {
+  return routineOf({ daily_routine: items } as unknown as Row);
+}
 /** Next punch in the two-shift day. */
 export function nextPunch(att: Row | null): { field: string; selfie: string; label: string } | null {
   if (!att?.checked_in_at) return { field: "checked_in_at", selfie: "selfie", label: "Start shift 1" };

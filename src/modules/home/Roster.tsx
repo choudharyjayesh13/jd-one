@@ -25,7 +25,7 @@ import { Input } from "@/core/ui/Input";
 import { Loading } from "@/core/ui/misc";
 import { NoAccess } from "@/core/ui/AuthGate";
 import { cn } from "@/core/ui/cn";
-import { pretty, routineOf, shiftsOf } from "@/modules/attendance/shifts";
+import { jobsOf, pretty, shiftsOf } from "@/modules/attendance/shifts";
 
 /* ---------- dates ---------- */
 const weekStart = (iso: string) => {
@@ -531,7 +531,7 @@ export function Roster() {
                               </>
                             )}
                             {sh.changed && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#ee8122]" aria-hidden="true" />}
-                            {!sh.off && row?.checklist_id && (
+                            {!sh.off && !!row?.checklist_id && (
                               <span className={cn("absolute text-emerald-600", isWeek ? "right-1 top-3" : "bottom-0.5 left-1/2 -translate-x-1/2")} aria-hidden="true">
                                 <CheckCircle2 className={isWeek ? "h-3 w-3" : "h-2.5 w-2.5"} />
                               </span>
@@ -767,7 +767,7 @@ export function Roster() {
                 {(() => {
                   const c = checklists.find((x) => x.id === form.checklist);
                   if (!c) return <p className="mt-1.5 text-[11px] text-slate-500">The person sees the jobs in My Day and closes each one with a photo.</p>;
-                  const jobs = routineOf({ daily_routine: c.items } as Row);
+                  const jobs = jobsOf(c.items);
                   return (
                     <ol className="mt-2 max-h-32 space-y-0.5 overflow-y-auto text-xs text-slate-600">
                       {jobs.map((j, i) => (
@@ -1095,7 +1095,7 @@ function ChecklistManager({ checklists, onClose, onChanged }: { checklists: Row[
       setBusy(false);
     }
   };
-  const jobs = draft ? routineOf({ daily_routine: draft.items } as Row) : [];
+  const jobs = draft ? jobsOf(draft.items) : [];
 
   return (
     <Dialog open wide onClose={onClose} title={draft ? (draft.id ? "Edit checklist" : "New checklist") : "Shift checklists"}>
@@ -1118,7 +1118,7 @@ function ChecklistManager({ checklists, onClose, onChanged }: { checklists: Row[
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-medium text-navy">{String(c.name)}</span>
                           <span className="block text-[11px] text-slate-500">
-                            {routineOf({ daily_routine: c.items } as Row).length} jobs{c.active === false ? " · not in use" : ""}
+                            {jobsOf(c.items).length} jobs{c.active === false ? " · not in use" : ""}
                           </span>
                         </span>
                         <Pencil className="h-3.5 w-3.5 text-slate-400" />
