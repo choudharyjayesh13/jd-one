@@ -34,24 +34,9 @@ export const payments = defineEntity({
     },
     async afterCreate(r, ctx) {
       await recomputeBalance(ctx.store, String(r.booking_id));
-      // Cash received at the desk lands in the petty cash ledger (as the AsiaTech payment folio does).
-      if (r.mode === "Cash" && Number(r.amount) > 0) {
-        const booking = await ctx.store.get("bookings", String(r.booking_id));
-        if (booking?.business_unit_id) {
-          await ctx.store.create("petty-cash", {
-            date: r.date,
-            business_unit_id: booking.business_unit_id,
-            kind: "Cash in",
-            amount: r.amount,
-            purpose: `Guest payment · ${booking.guest_name ?? ""}`.trim(),
-            category: "Guest cash received",
-            paid_to: booking.guest_name ?? null,
-            handled_by: r.received_by ?? ctx.staffId,
-            payment_id: r.id,
-            created_by: ctx.staffId,
-          });
-        }
-      }
+      // Guest cash no longer goes into petty cash (Jayesh 3 Dec 2026): petty cash is only what the
+      // accountant enters (Cash in from the admin team, Cash out for spends). Cash collected from
+      // guests is shown separately on the Petty cash page.
     },
     async afterUpdate(r, prev, ctx) {
       await recomputeBalance(ctx.store, String(r.booking_id));

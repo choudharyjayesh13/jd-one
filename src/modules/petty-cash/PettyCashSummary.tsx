@@ -1,6 +1,10 @@
 "use client";
-/** Cash-in-hand tiles above the petty cash list: balance per property + this month's movement. */
-import { currentMonth, formatMoney, monthRange } from "@/core/format";
+/**
+ * Cash-in-hand tiles above the petty cash list: balance per property + this month's movement.
+ * Petty cash is only what the accountant enters (Cash in / Cash out). Cash collected from guests
+ * (Payments in Cash) is shown on its own line below and is not part of the petty cash balance.
+ */
+import { calendarTodayISO, currentMonth, formatMoney, monthRange } from "@/core/format";
 import { useUser } from "@/core/auth/AuthProvider";
 import { Stat } from "@/core/ui/Card";
 import { useList } from "@/core/ui/hooks";
@@ -13,6 +17,10 @@ export function PettyCashSummary() {
   const unitFilter = user.unitId ? { business_unit_id: user.unitId } : {};
   const { rows } = useList("petty-cash", { filter: unitFilter });
   const { rows: units } = useList("business-units");
+  const today = calendarTodayISO();
+  const { rows: guestCash } = useList("payments", { filter: { mode: "Cash" }, range: { date: { gte: monthRange(currentMonth()).start, lte: today } } });
+  const guestToday = guestCash.filter((p) => String(p.date) === today).reduce((s, p) => s + Number(p.amount ?? 0), 0);
+  const guestMonth = guestCash.reduce((s, p) => s + Number(p.amount ?? 0), 0);
   const { start, end } = monthRange(currentMonth());
   const signed = (r: Record<string, unknown>) => (r.kind === "Cash in" ? 1 : -1) * Number(r.amount ?? 0);
   const balance = rows.reduce((s, r) => s + signed(r), 0);
@@ -35,6 +43,16 @@ export function PettyCashSummary() {
       <Stat label="Spent this month" value={formatMoney(spent)} />
       <Stat label="Received this month" value={formatMoney(received)} />
       <Stat label="Entries this month" value={month.length} />
+    </div>
+    <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1 rounded-xl border border-dashed border-line bg-white px-4 py-2.5 text-sm">
+      <span className="text-[10px] font-medium uppercase tracking-[0.2em] text-slate-500">Cash collected from guests · not in petty cash</span>
+      <span>
+        Today <b className="tabular-nums text-navy">{formatMoney(guestToday)}</b>
+      </span>
+      <span>
+        This month <b className="tabular-nums text-navy">{formatMoney(guestMonth)}</b>
+      </span>
+      <span className="text-xs text-slate-500">If this cash is handed to the accountant, enter it as a Cash in.</span>
     </div>
     </>
   );
