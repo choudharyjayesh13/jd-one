@@ -12,7 +12,7 @@ import { Camera, CalendarPlus, Layers, Plus, Trash2, X } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
 import { useUser } from "@/core/auth/AuthProvider";
-import { formatMoney, todayISO } from "@/core/format";
+import { calendarTodayISO, formatMoney } from "@/core/format";
 import { useList } from "@/core/ui/hooks";
 import { useToast } from "@/core/ui/Toast";
 import { Button } from "@/core/ui/Button";
@@ -123,7 +123,8 @@ function ModeSelect({ value, onChange, label }: { value: Mode; onChange: (m: Mod
 function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () => void }) {
   const user = useUser();
   const { toast } = useToast();
-  const today = todayISO();
+  // The real calendar date: bills can be entered for any day up to today, whatever the business day.
+  const today = calendarTodayISO();
   const { rows: units } = useList("business-units");
   const { rows: staff } = useList("staff", { filter: { active: true }, sort: { field: "name", dir: "asc" } });
   const [unit, setUnit] = useState<string>(user.unitId ?? "");
