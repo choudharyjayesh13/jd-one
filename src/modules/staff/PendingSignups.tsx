@@ -7,10 +7,10 @@ import { useState } from "react";
 import { Check, X, UserRoundPlus } from "lucide-react";
 import { ALL_ROLES, type Row } from "@/core/schema/types";
 import { getEntity } from "@/core/schema/registry";
-import { getStore } from "@/core/data";
+import { getStore, getSupabaseClient } from "@/core/data";
 import { useAuth, useUser } from "@/core/auth/AuthProvider";
 import { canUpdate } from "@/core/auth/access";
-import { formatDateTime, todayISO } from "@/core/format";
+import { formatDateTime, calendarTodayISO } from "@/core/format";
 import { Button } from "@/core/ui/Button";
 import { Card, CardBody, CardHeader } from "@/core/ui/Card";
 import { Dialog } from "@/core/ui/Dialog";
@@ -18,6 +18,8 @@ import { Field, Input, Select, Textarea } from "@/core/ui/Input";
 import { RelationSelect } from "@/core/ui/RelationSelect";
 import { useList } from "@/core/ui/hooks";
 import { useToast } from "@/core/ui/Toast";
+
+const ROLE_LABEL: Record<string, string> = { staff: "Staff", manager: "Manager", hr: "HR", accounts: "Accounts", finance: "Finance", marketing: "Sales & marketing", owner: "Owner (full access)" };
 
 export function PendingSignups() {
   const user = useUser();
@@ -40,7 +42,7 @@ export function PendingSignups() {
   const me = (user.staff?.id as string | undefined) ?? null;
 
   const openApprove = (r: Row) => {
-    setForm({ role: "staff", business_unit_id: String(r.business_unit_id ?? ""), designation: String(r.designation ?? "") });
+    setForm({ role: "staff", business_unit_id: String(r.business_unit_id ?? user.unitId ?? ""), designation: String(r.designation ?? "") });
     setApproving(r);
   };
 
@@ -49,22 +51,31 @@ export function PendingSignups() {
     if (!form.business_unit_id) return toast("Choose a business unit", "error");
     setBusy(true);
     try {
-      const store = getStore();
-      const staff = await store.create("staff", {
-        name: approving.name,
-        phone: approving.phone ?? null,
-        email: approving.email ?? null,
-        role: form.role,
-        business_unit_id: form.business_unit_id,
-        designation: form.designation || null,
-        active: true,
-        joined_on: todayISO(),
-        auth_user_id: approving.auth_user_id ?? null,
-        notes: `Self sign-up approved ${todayISO()}`,
-        created_by: me,
-      });
-      await store.update("signup-requests", approving.id, { status: "Approved", decided_by: me, decided_at: new Date().toISOString(), business_unit_id: form.business_unit_id, designation: form.designation || null });
-      toast(`${approving.name} approved — they can sign in now (${staff.role})`);
+      const client = getSupabaseClient();
+      let roleNote = form.role;
+      if (client) {
+        // Live: one database step links an existing Employees record (same email / phone) or makes one.
+        const { error } = await client.rpc("approve_signup", { p_req: approving.id, p_role: form.role, p_unit: form.business_unit_id, p_designation: form.designation || null });
+        if (error) throw new Error(error.message);
+      } else {
+        const store = getStore();
+        const staff = await store.create("staff", {
+          name: approving.name,
+          phone: approving.phone ?? null,
+          email: approving.email ?? null,
+          role: form.role,
+          business_unit_id: form.business_unit_id,
+          designation: form.designation || null,
+          active: true,
+          joined_on: calendarTodayISO(),
+          auth_user_id: approving.auth_user_id ?? null,
+          notes: `Self sign-up approved ${calendarTodayISO()}`,
+          created_by: me,
+        });
+        roleNote = String(staff.role);
+        await store.update("signup-requests", approving.id, { status: "Approved", decided_by: me, decided_at: new Date().toISOString(), business_unit_id: form.business_unit_id, designation: form.designation || null });
+      }
+      toast(`${approving.name} approved — they can sign in now (${roleNote})`);
       setApproving(null);
       await reload();
     } catch (e) {
@@ -128,11 +139,11 @@ export function PendingSignups() {
 
       <Dialog open={Boolean(approving)} onClose={() => setApproving(null)} title={`Approve ${String(approving?.name ?? "")}`}>
         <div className="space-y-3">
-          <Field label="Role" required>
+          <Field label="Access" required help="Most people are Staff. Their department access can be changed later in Team access.">
             <Select value={form.role} onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}>
               {ALL_ROLES.map((r) => (
                 <option key={r} value={r}>
-                  {r}
+                  {ROLE_LABEL[r] ?? r}
                 </option>
               ))}
             </Select>
@@ -143,13 +154,13 @@ export function PendingSignups() {
           <Field label="Designation">
             <Input value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} placeholder="Front office, Chef…" />
           </Field>
-          <p className="text-xs text-slate-500">A staff record is created with today as joining date, linked to their login. They get full access for the role.</p>
+          <p className="text-xs text-slate-500">They are added to Employees with today as joining date and can sign in straight away. If Employees already has them (same phone or email), that record is used – no duplicate.</p>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setApproving(null)} disabled={busy}>
               Cancel
             </Button>
             <Button icon={UserRoundPlus} loading={busy} onClick={() => void approve()}>
-              Approve & create staff
+              Approve
             </Button>
           </div>
         </div>

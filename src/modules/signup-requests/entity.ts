@@ -1,3 +1,4 @@
+import { PendingSignups } from "@/modules/staff/PendingSignups";
 import { UserRoundPlus } from "lucide-react";
 import { ALL_ROLES, defineEntity } from "@/core/schema/types";
 
@@ -12,6 +13,7 @@ export const APPROVER_ROLES = ["owner", "manager", "hr"] as const;
  * requests appear as a card on HR → Staff.
  */
 export const signupRequests = defineEntity({
+  listExtra: PendingSignups,
   name: "signup-requests",
   label: "Sign-up requests",
   labelSingular: "Sign-up request",
