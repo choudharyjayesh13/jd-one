@@ -15,13 +15,15 @@ export const OTHER = "__other";
  * leads imported before the sheet link (e.g. "UDS Campaign 1 - AKS"). Empty = other enquiries. */
 export function campaignKey(l: Row): string {
   if (l.sheet_tab) return String(l.sheet_tab);
+  // Leads in an own campaign are on that campaign's board, not in the Meta pipelines.
+  if (l.campaign_id) return "";
   const m = /campaign\s*(\d+)/i.exec(String(l.campaign ?? ""));
   return m ? `Campaign ${m[1]}` : "";
 }
 
 export function inCampaign(l: Row, campaign: string): boolean {
   if (!campaign) return true;
-  if (campaign === OTHER) return !campaignKey(l);
+  if (campaign === OTHER) return !campaignKey(l) && !l.campaign_id;
   return campaignKey(l) === campaign;
 }
 
@@ -55,7 +57,7 @@ export function CampaignBar({ value, onChange }: { value: string; onChange: (c: 
       return { id: t, label: t, total: list.length, open: list.filter(open).length };
     }),
   ];
-  const others = leads.filter((l) => !campaignKey(l));
+  const others = leads.filter((l) => !campaignKey(l) && !l.campaign_id);
   if (tabs.length) items.push({ id: OTHER, label: "Other enquiries", total: others.length, open: others.filter(open).length });
   if (!tabs.length) return null;
 

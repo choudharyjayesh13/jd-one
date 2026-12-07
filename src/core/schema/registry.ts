@@ -8,6 +8,7 @@ import { businessUnits } from "@/modules/business-units/entity";
 import { staff } from "@/modules/staff/entity";
 import { customers } from "@/modules/customers/entity";
 import { leads } from "@/modules/leads/entity";
+import { salesCampaigns } from "@/modules/pipeline/campaigns";
 import { activities } from "@/modules/activities/entity";
 import { bookings } from "@/modules/bookings/entity";
 import { payments } from "@/modules/payments/entity";
@@ -82,6 +83,7 @@ export const entities: EntityDef[] = [
   staff,
   customers,
   leads,
+  salesCampaigns,
   activities,
   bookings,
   rooms,

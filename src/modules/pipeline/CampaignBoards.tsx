@@ -13,18 +13,20 @@ import type { Row } from "@/core/schema/types";
 import { LEAD_STAGES, STAGE_GUIDE } from "@/modules/leads/options";
 import { followUpStatus } from "@/modules/leads/entity";
 import { OTHER, campaignKey, campaignList } from "./CampaignBar";
+import { OwnCampaignCards } from "./OwnCampaigns";
 
 const HOT = ["Qualified", "Quote preparation", "Awaiting approval", "Quote shared", "Confirmation pending"];
 
-export function CampaignBoards({ onOpen }: { onOpen: (campaign: string) => void }) {
+export function CampaignBoards({ onOpen, onOpenOwn }: { onOpen: (campaign: string) => void; onOpenOwn: (id: string) => void }) {
   const { rows: leads, loading } = useList("leads");
   if (loading) return <Loading />;
   const names = campaignList(leads);
-  const cards = [...names.map((n) => ({ id: n, title: n, list: leads.filter((l) => campaignKey(l) === n) })), { id: OTHER, title: "Other enquiries", list: leads.filter((l) => !campaignKey(l)) }].filter((c) => c.list.length > 0);
+  const cards = [...names.map((n) => ({ id: n, title: n, list: leads.filter((l) => campaignKey(l) === n) })), { id: OTHER, title: "Other enquiries", list: leads.filter((l) => !campaignKey(l) && !l.campaign_id) }].filter((c) => c.list.length > 0);
 
   return (
     <div className="space-y-4">
-      <div>
+      <OwnCampaignCards onOpen={onOpenOwn} />
+      <div className="pt-4">
         <h1 className="jd-serif text-2xl font-semibold text-navy">Campaign pipelines</h1>
         <p className="text-sm text-slate-500">Each Meta campaign has its own pipeline. A new campaign tab in the agency&apos;s sheet shows here by itself.</p>
       </div>

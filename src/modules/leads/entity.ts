@@ -4,6 +4,7 @@ import { defineEntity } from "@/core/schema/types";
 import { normalizePhone } from "@/core/phone";
 import { newHref } from "@/core/routes";
 import { customerLiveHint, findCustomerByPhone } from "@/modules/customers/match";
+import { stepsOf } from "@/modules/pipeline/campaigns";
 import { APPROVAL_STATUSES, LEAD_QUALIFICATIONS, LEAD_SOURCES, LEAD_STAGES, LEAD_TYPES, LOST_REASONS } from "./options";
 
 export const leads = defineEntity({
@@ -26,6 +27,8 @@ export const leads = defineEntity({
     { name: "customer_id", label: "Customer", type: "relation", entity: "customers", help: "Matched automatically by phone" },
     { name: "business_unit_id", label: "Business unit", type: "relation", entity: "business-units", required: true },
     { name: "source", label: "Source", type: "select", options: LEAD_SOURCES, required: true },
+    { name: "campaign_id", label: "Own campaign", type: "relation", entity: "sales-campaigns", help: "A campaign the sales team made (Sales → Campaign pipelines). The lead starts at its Step 1." },
+    { name: "campaign_step", label: "Campaign step", type: "text", hidden: true },
     { name: "campaign", label: "Campaign / ad", type: "text" },
     { name: "ad_name", label: "Ad", type: "text", readOnly: true, showIf: (v) => !!v.sheet_tab },
     { name: "sheet_tab", label: "Meta sheet tab", type: "text", readOnly: true, showIf: (v) => !!v.sheet_tab },
@@ -74,7 +77,14 @@ export const leads = defineEntity({
       // by the database only when the lead is converted (stage Won or a booking is made from it).
       const phone = normalizePhone(values.phone) || null;
       const existing = values.customer_id ? null : await findCustomerByPhone(ctx.store, phone);
-      return { ...values, phone, customer_id: values.customer_id ?? existing?.id ?? null };
+      // Own campaign: a lead without a step (or with a step the campaign no longer has) starts at Step 1.
+      let campaign_step = values.campaign_id ? (values.campaign_step ?? null) : null;
+      if (values.campaign_id) {
+        const c = await ctx.store.get("sales-campaigns", String(values.campaign_id));
+        const steps = stepsOf(c);
+        if (steps.length && !steps.some((s) => s.name === campaign_step)) campaign_step = steps[0].name;
+      }
+      return { ...values, phone, customer_id: values.customer_id ?? existing?.id ?? null, campaign_step };
     },
   },
   actions: [
