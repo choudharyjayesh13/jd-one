@@ -46,6 +46,7 @@ export const pettyCash = defineEntity({
     { name: "business_unit_id", label: "Property", type: "relation", entity: "business-units", required: true },
     { name: "kind", label: "Type", type: "select", options: PETTY_KINDS, required: true, default: "Cash out", help: "Cash in = petty cash given by the admin team. Guest payments never go here – they are in Payments." },
     { name: "amount", label: "Amount", type: "money", required: true, min: 1, help: "Spends up to ₹2,000 only – anything bigger is a voucher." },
+    { name: "voucher_id", label: "From voucher", type: "relation", entity: "vouchers", readOnly: true, showIf: (v) => !!v.voucher_id, help: "A voucher paid from petty cash – change the voucher, not this entry." },
     // Cash in: how the admin team sent it (Bank transfer / Cash / UPI…). Cash out: set per bill in Bulk cash out.
     { name: "payment_mode", label: "Received by", type: "select", options: PETTY_MODES, default: "Bank transfer", showIf: (v) => v.kind === "Cash in" },
     { name: "purpose", label: "Purpose", type: "text", required: true, placeholder: "Milk, auto fare, gas refill…" },

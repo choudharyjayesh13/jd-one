@@ -129,7 +129,7 @@ export function PettyCashSummary() {
         </div>
       )}
       <p className="mt-4 text-[11px] text-slate-500">
-        Petty cash is only what the accountant enters: Cash in = petty cash given by the admin team (bank or cash), Cash out = spends. Guest payments go straight to the admin team (Accounts → Payments) and are never part of petty cash. Each month stands on its own; nothing is carried over. A saved entry is final – the Chairman or Director can change it; others send an edit request from the entry.
+        Petty cash is only what the accountant enters: Cash in = petty cash given by the admin team (bank or cash), Cash out = spends up to ₹2,000 plus vouchers paid from petty cash (added by themselves, marked “Voucher”). Guest payments go straight to the admin team (Accounts → Payments) and are never part of petty cash. Each month stands on its own; nothing is carried over. A saved entry is final – the Chairman or Director can change it; others send an edit request from the entry.
       </p>
     </div>
   );
@@ -174,6 +174,7 @@ function Ledger({ title, tone, rows, total, name, empty }: { title: string; tone
                     {[tone === "in" ? (r.payment_mode ? `by ${String(r.payment_mode)}` : null) : r.category, tone === "out" ? r.payment_mode : null, r.paid_to, name(r.handled_by)].filter(Boolean).map(String).join(" · ")}
                   </span>
                 </span>
+                {r.voucher_id ? <span className="shrink-0 rounded bg-[#faf3e3] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#7a5a1f]" title="Voucher paid from petty cash">Voucher</span> : null}
                 {r.receipt ? <Camera className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Bill photo" /> : null}
                 <span className={cn("w-24 shrink-0 text-right text-sm font-semibold tabular-nums", tone === "in" ? "text-emerald-700" : "text-rose-700")}>{formatMoney(r.amount)}</span>
               </Link>
@@ -181,8 +182,15 @@ function Ledger({ title, tone, rows, total, name, empty }: { title: string; tone
           ))}
         </ul>
       )}
-      <div className="flex justify-end border-t border-line px-4 py-2 text-[11px] text-slate-500">
-        Total {title.toLowerCase()}: <b className="ml-1 tabular-nums text-navy">{formatMoney(total)}</b>
+      <div className="flex flex-wrap justify-end gap-x-4 border-t border-line px-4 py-2 text-[11px] text-slate-500">
+        {tone === "out" && rows.some((r) => r.voucher_id) && (
+          <span>
+            Small spends <b className="tabular-nums text-navy">{formatMoney(rows.filter((r) => !r.voucher_id).reduce((s, r) => s + amt(r), 0))}</b> · Vouchers <b className="tabular-nums text-navy">{formatMoney(rows.filter((r) => r.voucher_id).reduce((s, r) => s + amt(r), 0))}</b>
+          </span>
+        )}
+        <span>
+          Total {title.toLowerCase()}: <b className="ml-1 tabular-nums text-navy">{formatMoney(total)}</b>
+        </span>
       </div>
     </section>
   );

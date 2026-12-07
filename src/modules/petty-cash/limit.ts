@@ -2,7 +2,8 @@ import { newHref } from "@/core/routes";
 
 /**
  * Petty cash is for spends up to ₹2,000 (Jayesh 3 Dec 2026). Anything bigger – cash or online – is a
- * voucher (PV) paid from the Chairman's main account. The database enforces it (jdone.petty_cash_limit).
+ * voucher (PV), paid by the admin team directly or from petty cash ("Paid from"). A Paid PV from petty
+ * cash shows in petty cash by itself. The database enforces the limit (jdone.petty_cash_limit).
  */
 export const PETTY_LIMIT = 2000;
 
@@ -18,6 +19,7 @@ export function voucherFor(spend: { date?: unknown; business_unit_id?: unknown; 
     party: spend.paid_to || undefined,
     against: spend.purpose || undefined,
     mode: VOUCHER_MODE[String(spend.payment_mode ?? "Cash")] ?? "Cash",
-    notes: "Paid from the Chairman's main account (over the ₹2,000 petty cash limit)",
+    paid_from: "Admin team (direct)",
+    notes: "Over the ₹2,000 petty cash limit. If the accountant pays it from petty cash, set Paid from to Petty cash.",
   });
 }

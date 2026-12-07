@@ -60,7 +60,7 @@ export function BulkCashOutHint({ values, isNew }: { values: Record<string, unkn
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
           <div>
             <div className="text-sm font-medium text-rose-800">Above ₹{PETTY_LIMIT.toLocaleString("en-IN")} – this is a voucher, not petty cash</div>
-            <div className="text-xs text-rose-700">Payments over ₹{PETTY_LIMIT.toLocaleString("en-IN")}, cash or online, go from the Chairman&apos;s main account as a Payment Voucher.</div>
+            <div className="text-xs text-rose-700">Payments over ₹{PETTY_LIMIT.toLocaleString("en-IN")}, cash or online, are made as a Payment Voucher – paid by the admin team directly, or from petty cash (then it shows here by itself).</div>
           </div>
           <Button variant="danger" onClick={() => router.push(voucherFor(values))}>
             Make voucher
