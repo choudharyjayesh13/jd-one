@@ -7,6 +7,7 @@ import { nightsBetween } from "@/modules/customers/stats";
 import { paidForBooking } from "./balance";
 import { roomLines } from "@/modules/rooms/occupancy";
 import { BookingForm } from "./BookingForm";
+import { BulkCheckInBar } from "./BulkCheckIn";
 
 export const UNIT_TYPES = ["Lake View Cottage", "Pool View Cottage", "Family Suite", "Camping", "Glass House", "Other"] as const;
 export const BOOKING_SOURCES = ["Website", "Direct", "MMT/Goibibo", "Booking.com", "Airbnb", "Agoda", "Expedia", "EaseMyTrip", "Cleartrip", "Google Hotels", "Travel agent", "Walk-in", "Corporate"] as const;
@@ -78,9 +79,13 @@ export const bookings = defineEntity({
     { name: "billing_email", label: "Billing email", type: "email" },
     { name: "payment_ref", label: "Online payment ID", type: "text", readOnly: true, help: "Razorpay payment id from the website" },
     { name: "payment_verified", label: "Payment verified in Razorpay", type: "boolean", default: false },
+    // Extras on the stay (website add-ons, Bulk check-in extras): [{ name, qty, price, amount }], added to the total.
+    { name: "addons", label: "Extras", type: "multiselect", options: [], hidden: true },
+    { name: "addons_amount", label: "Extras amount", type: "money", min: 0, hidden: true },
   ],
   listColumns: ["guest_name", "status", "source", "check_in", "check_out", "rooms_summary", "total", "balance", "booking_ref"],
   customForm: BookingForm,
+  listExtra: BulkCheckInBar,
   reverse: [
     { entity: "payments", field: "booking_id", label: "Payments" },
     { entity: "checkins", field: "booking_id", label: "Check-ins" },
@@ -93,8 +98,10 @@ export const bookings = defineEntity({
       const nights = nightsBetween(values.check_in, values.check_out);
       // Several room categories: total = Σ rate × rooms × nights (+ GST already on website bookings).
       const lines = roomLines(values as Row);
+      // Extras (add-ons: horse riding, bonfire, cab… and other charges) are added on top.
+      const extras = Number(values.addons_amount ?? 0) || 0;
       const total = lines.length
-        ? lines.reduce((s, l) => s + l.rate * l.rooms * nights, 0) + (values.booking_ref ? Number(values.tax_amount ?? 0) : 0)
+        ? lines.reduce((s, l) => s + l.rate * l.rooms * nights, 0) + (values.booking_ref ? Number(values.tax_amount ?? 0) : 0) + extras
         : values.total !== null && values.total !== undefined
           ? Number(values.total)
           : Number(values.rate ?? 0) * Number(values.units ?? 1) * nights;

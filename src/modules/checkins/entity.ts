@@ -1,6 +1,7 @@
 import { DoorOpen } from "lucide-react";
 import { defineEntity } from "@/core/schema/types";
 import { nowLocalInput } from "@/core/format";
+import { BulkCheckInBar } from "@/modules/bookings/BulkCheckIn";
 
 export const checkins = defineEntity({
   name: "checkins",
@@ -24,6 +25,7 @@ export const checkins = defineEntity({
     { name: "notes", label: "Notes", type: "textarea" },
   ],
   listColumns: ["booking_id", "actual_in", "actual_out", "room_numbers", "handled_by"],
+  listExtra: BulkCheckInBar,
   hooks: {
     beforeSave: (values) => ({ ...values, id_number: values.id_number ? String(values.id_number).replace(/\s/g, "").slice(-4) : null }),
   },

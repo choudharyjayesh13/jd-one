@@ -39,7 +39,7 @@ const newLine = (unit_type = "", room_id?: string | null, meal_plan = "CP"): Roo
 });
 
 /** Latest matching rate row for a room type + meal plan on the check-in night. */
-function suggestRate(rates: Row[], unitId: string, type: string, plan: string, date: string): number | null {
+export function suggestRate(rates: Row[], unitId: string, type: string, plan: string, date: string): number | null {
   const hit = rates
     .filter((r) => r.business_unit_id === unitId && r.unit_type === type && r.meal_plan === plan && !r.closed && String(r.date_from) <= date && String(r.date_to) >= date)
     .filter((r) => r.channel === "All channels" || r.channel === "Direct / website")
