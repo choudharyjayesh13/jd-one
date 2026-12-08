@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, X } from "lucide-react";
 import { getStore } from "@/core/data";
-import { saveRecord } from "@/core/data/service";
+import { deleteRecord, saveRecord } from "@/core/data/service";
 import type { Row } from "@/core/schema/types";
 import { getEntity } from "@/core/schema/registry";
 import { useUser } from "@/core/auth/AuthProvider";
@@ -122,7 +122,7 @@ export function EditApprovals() {
                           Reject
                         </Button>
                         <Button size="sm" icon={Check} onClick={() => setDeciding({ row: r, to: "Approved" })}>
-                          Approve &amp; change
+                          {r.patch && typeof r.patch === "object" && (r.patch as Record<string, unknown>).__delete ? "Approve & delete" : "Approve & change"}
                         </Button>
                       </>
                     ) : String(r.requested_by) === me ? (
@@ -157,10 +157,13 @@ function Decide({ row, to, onClose }: { row: Row; to: "Approved" | "Rejected"; o
         const existing = await store.get(entity, String(row.record_id));
         if (!existing) throw new Error("The entry no longer exists.");
         const patch = (row.patch && typeof row.patch === "object" ? row.patch : {}) as Record<string, unknown>;
-        await saveRecord(entity, { ...existing, ...patch }, { store, staffId: user.staff?.id ?? null }, String(row.record_id));
+        // A delete request: approving deletes the entry.
+        if (patch.__delete) await deleteRecord(entity, String(row.record_id), { store, staffId: user.staff?.id ?? null });
+        else await saveRecord(entity, { ...existing, ...patch }, { store, staffId: user.staff?.id ?? null }, String(row.record_id));
       }
       await store.update("edit-requests", row.id, { status: to, decided_by: user.staff?.id ?? null, decided_at: new Date().toISOString(), decision_note: note.trim() || null });
-      toast(to === "Approved" ? "Approved – the entry is changed" : "Rejected", "success");
+      const isDelete = !!(row.patch && typeof row.patch === "object" && (row.patch as Record<string, unknown>).__delete);
+      toast(to === "Approved" ? (isDelete ? "Approved – the entry is deleted" : "Approved – the entry is changed") : "Rejected", "success");
       onClose();
     } catch (e) {
       toast((e as Error).message, "error");

@@ -54,7 +54,9 @@ export const pettyCash = defineEntity({
     { name: "category", label: "Category", type: "select", options: [...EXPENSE_CATEGORIES], required: true, default: "Kitchen & food", showIf: (v) => v.kind !== "Cash in" },
     { name: "paid_to", label: "Paid to / received from", type: "text" },
     { name: "handled_by", label: "Handled by", type: "relation", entity: "staff", defaultToMe: true },
-    { name: "receipt", label: "Receipt photo", type: "file" },
+    { name: "photos", label: "Bill photos", type: "files", maxFiles: 8, photosOnly: true, help: "Up to 8 photos – bill, items, receipt. Can be added later without approval." },
+    // Older entries had a single photo; it still shows there.
+    { name: "receipt", label: "Receipt photo (earlier)", type: "file", showIf: (v) => !!v.receipt },
     { name: "notes", label: "Notes", type: "textarea" },
     { name: "payment_id", label: "Payment", type: "relation", entity: "payments", readOnly: true, hidden: true },
   ],

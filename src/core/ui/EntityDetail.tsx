@@ -8,7 +8,9 @@ import { getEntity } from "@/core/schema/registry";
 import { getStore } from "@/core/data";
 import { deleteRecord, recordTitle } from "@/core/data/service";
 import { useUser } from "@/core/auth/AuthProvider";
-import { canDelete, canUpdate } from "@/core/auth/access";
+import { canCreate, canDelete, canUpdate } from "@/core/auth/access";
+import { DELETE_BY_REQUEST } from "@/modules/edit-requests/entity";
+import { Textarea } from "./Input";
 import { listHref } from "@/core/routes";
 import { formatDateTime } from "@/core/format";
 import { Button } from "./Button";
@@ -33,6 +35,9 @@ export function EntityDetail({ entity, id, startEditing }: { entity: string; id:
   const [busy, setBusy] = useState<string | null>(null);
   // Action that asks for a few fields first (e.g. "Mark done" → resolution notes + photo).
   const [formAction, setFormAction] = useState<EntityAction | null>(null);
+  const [askDelete, setAskDelete] = useState(false);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [sending, setSending] = useState(false);
 
   if (loading) return <Loading />;
   if (error) return <ErrorBox message={error} />;
@@ -69,6 +74,32 @@ export function EntityDetail({ entity, id, startEditing }: { entity: string; id:
     }
   };
 
+  // Petty cash and the like: others ask; the Director or Chairman approve, then it is deleted.
+  const canAskDelete = !canDelete(user.role, def) && (DELETE_BY_REQUEST as readonly string[]).includes(entity) && canCreate(user.role, def) && !!row && !row.voucher_id;
+  const sendDeleteRequest = async () => {
+    if (deleteReason.trim().length < 3) return toast("Write why it has to be deleted", "error");
+    setSending(true);
+    try {
+      await getStore().create("edit-requests", {
+        entity,
+        record_id: id,
+        record_label: `${def.labelSingular} · ${recordTitle(def, row)}`.trim(),
+        changes: [{ field: "__delete", label: "Delete this entry", from: recordTitle(def, row), to: "Deleted" }],
+        patch: { __delete: true },
+        reason: deleteReason.trim(),
+        status: "Pending",
+        requested_by: staffId,
+      });
+      toast("Delete request sent to the Director / Chairman. The entry is deleted once they approve.", "success");
+      setAskDelete(false);
+      setDeleteReason("");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setSending(false);
+    }
+  };
+
   const visibleActions = (def.actions ?? []).filter((a) => !a.visible || a.visible(row));
   const tabs = def.reverse ?? [];
 
@@ -96,6 +127,11 @@ export function EntityDetail({ entity, id, startEditing }: { entity: string; id:
               </Button>
             )}
             {canDelete(user.role, def) && <Button variant="ghost" icon={Trash2} onClick={() => void remove()} aria-label="Delete" />}
+            {canAskDelete && (
+              <Button variant="ghost" icon={Trash2} onClick={() => setAskDelete(true)}>
+                Request delete
+              </Button>
+            )}
           </>
         }
       />
@@ -169,6 +205,22 @@ export function EntityDetail({ entity, id, startEditing }: { entity: string; id:
           />
         )}
       </Dialog>
+      {askDelete && (
+        <Dialog open onClose={() => setAskDelete(false)} title={`Delete this ${def.labelSingular.toLowerCase()}?`}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-slate-600">The entry is deleted only after the Director or Chairman approves. Write why it has to go.</p>
+            <Textarea rows={3} value={deleteReason} onChange={(e) => setDeleteReason(e.target.value)} placeholder="e.g. Entered twice, wrong amount – a new entry is made" />
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setAskDelete(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" icon={Trash2} loading={sending} onClick={() => void sendDeleteRequest()}>
+                Send for approval
+              </Button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

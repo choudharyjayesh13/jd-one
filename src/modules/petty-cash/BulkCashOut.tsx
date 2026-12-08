@@ -8,7 +8,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { listHref } from "@/core/routes";
-import { Camera, CalendarPlus, Layers, Plus, Trash2, X } from "lucide-react";
+import { Camera, CalendarPlus, Images, Layers, Plus, Trash2, X } from "lucide-react";
 import { getStore } from "@/core/data";
 import type { Row } from "@/core/schema/types";
 import { useUser } from "@/core/auth/AuthProvider";
@@ -18,19 +18,20 @@ import { useToast } from "@/core/ui/Toast";
 import { Button } from "@/core/ui/Button";
 import { Dialog } from "@/core/ui/Dialog";
 import { Field, Input, Select } from "@/core/ui/Input";
-import { toResizedDataUrl } from "@/core/ui/FileInput";
+import { filesToItems } from "@/core/ui/FilesInput";
+import type { FileItem } from "@/core/schema/types";
 import { cn } from "@/core/ui/cn";
 import { EXPENSE_CATEGORIES } from "@/modules/expenses/entity";
 import { PETTY_MODES } from "./entity";
 import { PETTY_LIMIT, voucherFor } from "./limit";
 
 type Mode = (typeof PETTY_MODES)[number];
-type Line = { key: number; purpose: string; category: string; paid_to: string; amount: string; mode: Mode; receipt: string | null };
+type Line = { key: number; purpose: string; category: string; paid_to: string; amount: string; mode: Mode; photos: FileItem[] };
 type Day = { key: number; date: string; lines: Line[] };
 
 const CATEGORIES = EXPENSE_CATEGORIES as readonly string[];
 let seq = 0;
-const line = (category = "Kitchen & food", mode: Mode = "Cash"): Line => ({ key: ++seq, purpose: "", category, paid_to: "", amount: "", mode, receipt: null });
+const line = (category = "Kitchen & food", mode: Mode = "Cash"): Line => ({ key: ++seq, purpose: "", category, paid_to: "", amount: "", mode, photos: [] });
 const day = (date: string, mode: Mode = "Cash"): Day => ({ key: ++seq, date, lines: [line("Kitchen & food", mode)] });
 const dayLabel = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", timeZone: "UTC" });
@@ -88,35 +89,49 @@ export function BulkCashOutHint({ values, isNew }: { values: Record<string, unkn
   );
 }
 
-function PhotoCell({ value, onChange }: { value: string | null; onChange: (v: string | null) => void }) {
-  const input = useRef<HTMLInputElement>(null);
+const MAX_PHOTOS = 8;
+
+/** Bill photos of one entry: take one by one or choose many from the gallery (up to 8). */
+function PhotoCell({ value, onChange }: { value: FileItem[]; onChange: (v: FileItem[]) => void }) {
+  const camera = useRef<HTMLInputElement>(null);
+  const gallery = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const add = async (list: FileList | null) => {
+    if (!list?.length) return;
+    setBusy(true);
+    try {
+      const room = MAX_PHOTOS - value.length;
+      const { items } = await filesToItems(Array.from(list).filter((f) => f.type.startsWith("image/")).slice(0, room));
+      onChange([...value, ...items]);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const full = value.length >= MAX_PHOTOS;
   return (
-    <div className="flex items-center gap-1">
-      {value ? (
-        <span className="relative">
+    <div className="flex flex-wrap items-center gap-1">
+      {value.map((p, i) => (
+        <span key={i} className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={value} alt="Bill" className="h-10 w-10 rounded-md border border-line object-cover" />
-          <button type="button" aria-label="Remove photo" onClick={() => onChange(null)} className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-navy text-white">
+          <img src={p.url} alt={`Bill ${i + 1}`} className="h-10 w-10 rounded-md border border-line object-cover" />
+          <button type="button" aria-label={`Remove photo ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))} className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-navy text-white">
             <X className="h-3 w-3" />
           </button>
         </span>
-      ) : (
-        <button type="button" onClick={() => input.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-md border border-dashed border-line text-slate-400 hover:border-[#d7aa60] hover:text-[#9a7128]" aria-label="Add bill photo">
-          <Camera className="h-4 w-4" />
-        </button>
+      ))}
+      {!full && (
+        <>
+          <button type="button" disabled={busy} onClick={() => camera.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-md border border-dashed border-line text-slate-400 hover:border-[#d7aa60] hover:text-[#9a7128]" aria-label="Take a bill photo" title="Take a photo">
+            <Camera className="h-4 w-4" />
+          </button>
+          <button type="button" disabled={busy} onClick={() => gallery.current?.click()} className="flex h-10 w-10 items-center justify-center rounded-md border border-dashed border-line text-slate-400 hover:border-[#d7aa60] hover:text-[#9a7128]" aria-label="Choose photos from the gallery" title="Choose many photos">
+            <Images className="h-4 w-4" />
+          </button>
+        </>
       )}
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={async (e) => {
-          const f = e.target.files?.[0];
-          if (f) onChange(await toResizedDataUrl(f));
-          e.target.value = "";
-        }}
-      />
+      {value.length > 0 && <span className="text-[10px] tabular-nums text-slate-400">{value.length}/{MAX_PHOTOS}</span>}
+      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void add(e.target.files).then(() => (e.target.value = ""))} />
+      <input ref={gallery} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void add(e.target.files).then(() => (e.target.value = ""))} />
     </div>
   );
 }
@@ -156,7 +171,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
   const addDay = () => setDays((ds) => [...ds, day("", ds[ds.length - 1]?.lines.slice(-1)[0]?.mode)]);
   const removeDay = (dk: number) => setDays((ds) => (ds.length > 1 ? ds.filter((d) => d.key !== dk) : [day("")]));
 
-  const isFilled = (l: Line) => !!(l.purpose.trim() || Number(l.amount) > 0 || l.receipt);
+  const isFilled = (l: Line) => !!(l.purpose.trim() || Number(l.amount) > 0 || l.photos.length);
   const sum = (ls: Line[]) => ls.reduce((n, l) => n + (Number(l.amount) || 0), 0);
   const all = days.flatMap((d) => d.lines.filter(isFilled).map((l) => ({ d, l })));
   const total = sum(all.map((x) => x.l));
@@ -188,7 +203,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
           category: l.category,
           paid_to: l.paid_to.trim() || null,
           handled_by: handledBy || null,
-          receipt: l.receipt,
+          photos: l.photos,
           notes: "Bulk entry",
         });
         done.add(l.key);
@@ -265,7 +280,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
 
                 <div className="flex flex-col divide-y divide-line/70">
                   {d.lines.map((l, i) => (
-                    <div key={l.key} className="grid gap-2 px-4 py-3 sm:grid-cols-[28px_1.6fr_1.2fr_1fr_1fr_110px_44px_32px] sm:items-end">
+                    <div key={l.key} className="grid gap-2 px-4 py-3 sm:grid-cols-[28px_1.6fr_1.2fr_1fr_1fr_110px_32px] sm:items-end">
                       <span className="hidden pb-2.5 text-xs tabular-nums text-slate-400 sm:block">{i + 1}.</span>
                       <label className="block">
                         <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Purpose</span>
@@ -296,13 +311,13 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
                           </a>
                         )}
                       </label>
-                      <div>
-                        <span className="mb-1 block text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Bill</span>
-                        <PhotoCell value={l.receipt} onChange={(v) => setLine(d.key, l.key, { receipt: v })} />
-                      </div>
                       <button type="button" aria-label={`Remove entry ${i + 1}`} onClick={() => removeEntry(d.key, l.key)} className="flex h-10 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-50 hover:text-red-600">
                         <X className="h-4 w-4" />
                       </button>
+                      <div className="flex items-center gap-2 sm:col-span-full sm:pl-[36px]">
+                        <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-slate-500">Bill photos</span>
+                        <PhotoCell value={l.photos} onChange={(v) => setLine(d.key, l.key, { photos: v })} />
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -331,7 +346,7 @@ function BulkCashOut({ onClose, onSaved }: { onClose: () => void; onSaved?: () =
                   {x.m} {formatMoney(x.amt)} ·{" "}
                 </span>
               ))}
-              {all.length} {all.length === 1 ? "entry" : "entries"} · {days.filter((d) => d.lines.some(isFilled)).length} days · {all.filter((x) => x.l.receipt).length} with photo
+              {all.length} {all.length === 1 ? "entry" : "entries"} · {days.filter((d) => d.lines.some(isFilled)).length} days · {all.filter((x) => x.l.photos.length).length} with photos
             </div>
           </div>
           <div className="flex gap-2">

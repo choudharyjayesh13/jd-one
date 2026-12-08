@@ -43,21 +43,26 @@ export async function filesToItems(files: File[]): Promise<{ items: FileItem[]; 
   return { items, errors };
 }
 
-export function FilesInput({ value, onChange, disabled }: { value: FileItem[]; onChange: (v: FileItem[]) => void; disabled?: boolean }) {
+export function FilesInput({ value, onChange, disabled, maxFiles, photosOnly }: { value: FileItem[]; onChange: (v: FileItem[]) => void; disabled?: boolean; maxFiles?: number; photosOnly?: boolean }) {
   const photo = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const items = Array.isArray(value) ? value : [];
+  const full = !!maxFiles && items.length >= maxFiles;
 
   const pick = async (list: FileList | null) => {
     if (!list?.length) return;
     setBusy(true);
     setError(null);
     try {
-      const { items: added, errors } = await filesToItems(Array.from(list));
+      const room = maxFiles ? Math.max(0, maxFiles - items.length) : Infinity;
+      const picked = Array.from(list).filter((f) => !photosOnly || f.type.startsWith("image/"));
+      const { items: added, errors } = await filesToItems(picked.slice(0, room));
       if (added.length) onChange([...items, ...added]);
+      if (picked.length > room) errors.push(`Up to ${maxFiles} photos – ${picked.length - room} not added.`);
+      if (photosOnly && picked.length < list.length) errors.push("Only photos are accepted here.");
       if (errors.length) setError(errors.join(" "));
     } catch (e) {
       setError((e as Error).message);
@@ -87,22 +92,29 @@ export function FilesInput({ value, onChange, disabled }: { value: FileItem[]; o
           ))}
         </ul>
       )}
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" size="sm" icon={Camera} disabled={disabled} loading={busy} onClick={() => photo.current?.click()}>
-          Add photo
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="secondary" size="sm" icon={Camera} disabled={disabled || full} loading={busy} onClick={() => photo.current?.click()}>
+          {items.length ? "Add another photo" : "Take photo"}
         </Button>
-        <Button variant="secondary" size="sm" icon={Video} disabled={disabled} loading={busy} onClick={() => video.current?.click()}>
-          Add video
+        <Button variant="secondary" size="sm" icon={Images} disabled={disabled || full} loading={busy} onClick={() => gallery.current?.click()}>
+          {photosOnly ? "Choose photos (many at once)" : "From gallery"}
         </Button>
-        <Button variant="ghost" size="sm" icon={Images} disabled={disabled} loading={busy} onClick={() => gallery.current?.click()}>
-          From gallery
-        </Button>
+        {!photosOnly && (
+          <Button variant="ghost" size="sm" icon={Video} disabled={disabled || full} loading={busy} onClick={() => video.current?.click()}>
+            Add video
+          </Button>
+        )}
+        {maxFiles ? (
+          <span className={cn("text-xs tabular-nums", full ? "font-medium text-amber-700" : "text-slate-500")}>
+            {items.length} / {maxFiles} photos
+          </span>
+        ) : null}
       </div>
       {error && <p className="text-xs text-red-600">{error}</p>}
       {storeKind === "local" && <p className="text-xs text-amber-700">Local mode: videos are stored inside this browser and make the database large. Prefer photos, or switch to shared mode.</p>}
       <input ref={photo} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void pick(e.target.files).then(() => (e.target.value = ""))} />
       <input ref={video} type="file" accept="video/*" capture="environment" className="hidden" onChange={(e) => void pick(e.target.files).then(() => (e.target.value = ""))} />
-      <input ref={gallery} type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => void pick(e.target.files).then(() => (e.target.value = ""))} />
+      <input ref={gallery} type="file" accept={photosOnly ? "image/*" : "image/*,video/*"} multiple className="hidden" onChange={(e) => void pick(e.target.files).then(() => (e.target.value = ""))} />
     </div>
   );
 }

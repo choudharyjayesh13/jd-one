@@ -94,6 +94,9 @@ export interface FieldDef {
   help?: string;
   min?: number;
   max?: number;
+  /** `files` fields: how many may be added (default no limit) and photos only (no video). */
+  maxFiles?: number;
+  photosOnly?: boolean;
   step?: number;
   /** Derived from other values of the same record; rendered read-only. */
   computed?: (values: FieldValues) => unknown;

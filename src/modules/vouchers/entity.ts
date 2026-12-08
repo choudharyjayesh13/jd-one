@@ -66,7 +66,7 @@ export const vouchers = defineEntity({
     { name: "payee_qr", label: "Vendor's UPI QR code", type: "files", help: "Photo or screenshot of the vendor's QR – scan it from here to pay", showIf: (v) => v.vtype !== "RV" && v.mode === "UPI QR" },
     { name: "paid_to_account", label: "Paid to account", type: "text", placeholder: "UPI ID / bank account / QR name", showIf: (v) => v.vtype !== "RV" },
     { name: "reference", label: "Reference", type: "text", placeholder: "UTR / cheque / UPI ref" },
-    { name: "payment_proof", label: "Payment receipt", type: "files", help: "Screenshot of the UPI / QR / bank payment", showIf: (v) => v.vtype !== "RV" },
+    { name: "payment_proof", label: "Bill & payment photos", type: "files", maxFiles: 8, photosOnly: true, help: "Up to 8 photos – the bill and the UPI / QR / bank payment screenshot. Choose many at once from the gallery.", showIf: (v) => v.vtype !== "RV" },
     { name: "paid_by", label: "Paid by", type: "relation", entity: "staff", showIf: (v) => v.vtype !== "RV" },
     { name: "status", label: "Status", type: "select", options: VOUCHER_STATUSES, required: true, default: "To pay" },
     { name: "paid_on", label: "Paid on", type: "date" },

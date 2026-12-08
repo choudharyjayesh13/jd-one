@@ -288,7 +288,7 @@ function GenericEntityForm({ entity, id, prefill, locked = [], only, onSaved, on
           control = <FileInput value={(v as string) || null} onChange={(d) => set(f.name, d)} disabled={disabled} />;
           break;
         case "files":
-          control = <FilesInput value={Array.isArray(v) ? (v as FileItem[]) : []} onChange={(d) => set(f.name, d)} disabled={disabled} />;
+          control = <FilesInput value={Array.isArray(v) ? (v as FileItem[]) : []} onChange={(d) => set(f.name, d)} disabled={disabled} maxFiles={f.maxFiles} photosOnly={f.photosOnly} />;
           break;
         case "phone":
           control = <Input type="tel" inputMode="tel" value={String(v ?? "")} onChange={(e) => set(f.name, e.target.value)} disabled={disabled} invalid={invalid} placeholder={f.placeholder ?? "+91…"} />;

@@ -35,6 +35,8 @@ const shiftMonth = (m: string, n: number) => {
 };
 const dayLabel = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const amt = (r: Row) => Number(r.amount ?? 0);
+/** Bill photos on an entry: the list (up to 8) plus the single photo of older entries. */
+export const photoCount = (r: Row) => (Array.isArray(r.photos) ? r.photos.length : 0) + (r.receipt ? 1 : 0);
 
 export function PettyCashSummary() {
   const user = useUser();
@@ -117,7 +119,7 @@ export function PettyCashSummary() {
         <Tile label="Cash in · from admin team" value={totalIn} hint={`${cashIn.length} entries`} tone="in" />
         <Tile label="Cash out · spent" value={totalOut} hint={`${cashOut.length} entries`} tone="out" />
         <Tile label={`Balance · ${formatMonth(month)}`} value={balance} hint="cash in − cash out, this month only" strong />
-        <Tile label="Entries" value={inMonth.length} hint={`${inMonth.filter((r) => r.receipt).length} with bill photo`} count />
+        <Tile label="Entries" value={inMonth.length} hint={`${inMonth.filter((r) => photoCount(r)).length} with bill photos`} count />
       </div>
 
       {loading ? (
@@ -175,7 +177,12 @@ function Ledger({ title, tone, rows, total, name, empty }: { title: string; tone
                   </span>
                 </span>
                 {r.voucher_id ? <span className="shrink-0 rounded bg-[#faf3e3] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#7a5a1f]" title="Voucher paid from petty cash">Voucher</span> : null}
-                {r.receipt ? <Camera className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Bill photo" /> : null}
+                {photoCount(r) ? (
+                  <span className="inline-flex shrink-0 items-center gap-0.5 text-[10px] text-slate-400" aria-label={`${photoCount(r)} bill photos`}>
+                    <Camera className="h-3.5 w-3.5" />
+                    {photoCount(r) > 1 ? photoCount(r) : ""}
+                  </span>
+                ) : null}
                 <span className={cn("w-24 shrink-0 text-right text-sm font-semibold tabular-nums", tone === "in" ? "text-emerald-700" : "text-rose-700")}>{formatMoney(r.amount)}</span>
               </Link>
             </li>

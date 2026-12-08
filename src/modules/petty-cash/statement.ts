@@ -10,6 +10,7 @@ type Row = Record<string, unknown>;
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(/,(?= \d{4})/, "");
 const money = (n: number) => `Rs ${n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 const amt = (r: Row) => Number(r.amount ?? 0);
+const photos = (r: Row) => (Array.isArray(r.photos) ? r.photos.length : 0) + (r.receipt ? 1 : 0);
 
 export function pettyCashStatement(opts: { rows: Row[]; from: string; to: string; property: string; staffName: (id: unknown) => string; by: string }): Blob {
   const { from, to, property, staffName, by } = opts;
@@ -36,7 +37,7 @@ export function pettyCashStatement(opts: { rows: Row[]; from: string; to: string
     ["CASH IN - FROM ADMIN TEAM", money(totalIn), [0.02, 0.47, 0.34]],
     ["CASH OUT - SPENT", money(totalOut), [0.75, 0.15, 0.2]],
     ["BALANCE (THIS PERIOD)", money(totalIn - totalOut), [0.09, 0.08, 0.06]],
-    ["ENTRIES", `${rows.length}  (${rows.filter((r) => r.receipt).length} with bill photo)`, [0.09, 0.08, 0.06]],
+    ["ENTRIES", `${rows.length}  (${rows.filter((r) => photos(r)).length} with bill photos)`, [0.09, 0.08, 0.06]],
   ];
   const bw = (pdf.width - 18) / 4;
   boxes.forEach(([label, value, color], i) => {
@@ -80,7 +81,7 @@ export function pettyCashStatement(opts: { rows: Row[]; from: string; to: string
     const dates = [...new Set(cashOut.map((r) => String(r.date)))];
     for (const d of dates) {
       const list = cashOut.filter((r) => String(r.date) === d);
-      list.forEach((r, i) => outRows.push({ cells: [i === 0 ? day(d) : "", String(r.purpose ?? ""), String(r.category ?? ""), String(r.payment_mode ?? "Cash"), String(r.paid_to ?? ""), r.receipt ? "Yes" : "-", money(amt(r))] }));
+      list.forEach((r, i) => outRows.push({ cells: [i === 0 ? day(d) : "", String(r.purpose ?? ""), String(r.category ?? ""), String(r.payment_mode ?? "Cash"), String(r.paid_to ?? ""), photos(r) ? String(photos(r)) : "-", money(amt(r))] }));
       outRows.push({ cells: ["", `Day total - ${list.length} ${list.length === 1 ? "bill" : "bills"}`, "", "", "", "", money(list.reduce((s, r) => s + amt(r), 0))], bold: true, fill: [0.98, 0.96, 0.93] });
     }
     outRows.push({ cells: ["", "Total cash out", "", "", "", "", money(totalOut)], bold: true, fill: [0.99, 0.93, 0.93] });
@@ -91,7 +92,7 @@ export function pettyCashStatement(opts: { rows: Row[]; from: string; to: string
         { label: "Category", width: 86 },
         { label: "Mode", width: 52 },
         { label: "Paid to", width: midW(pdf.width, [82, 140, 86, 52, 28, 66]) },
-        { label: "Bill", width: 28 },
+        { label: "Pics", width: 28 },
         { label: "Amount", width: 66, align: "right" },
       ],
       outRows,

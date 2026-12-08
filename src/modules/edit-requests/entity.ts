@@ -12,7 +12,7 @@ export const LOCKED_ENTITIES: Record<string, string[]> = {
   vouchers: ["status", "paid_on", "mode", "reference", "payment_proof", "paid_by", "paid_to_account", "notes", "payee_qr"],
   payments: ["notes"],
   expenses: ["receipt"],
-  "petty-cash": ["receipt", "notes"],
+  "petty-cash": ["receipt", "notes", "photos"],
   purchases: ["bill_photo", "notes"],
   "salary-payments": ["notes"],
   "payment-requests": ["status", "sent_at", "paid_at", "payment_id", "upi_link", "notes"],
@@ -22,6 +22,12 @@ export const LOCKED_ENTITIES: Record<string, string[]> = {
   checkins: ["actual_out", "notes"],
   "meter-readings": ["photo", "note"],
 };
+
+/**
+ * Entries that anyone who can add them may ask to delete; the delete happens only when the Director or
+ * Chairman approves (an edit request with patch { __delete: true }).
+ */
+export const DELETE_BY_REQUEST = ["petty-cash"] as const;
 
 export const editRequests = defineEntity({
   name: "edit-requests",
