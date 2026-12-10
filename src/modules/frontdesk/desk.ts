@@ -10,18 +10,44 @@ import { roomLines, type RoomLine } from "@/modules/rooms/occupancy";
 
 export const PAY_LATER_TAG = "[Pay at check-out]";
 
-/** Same sums as the printed guest bill: rooms (+ GST on website bookings) + food & drinks − payments. */
-export async function billFor(store: DataStore, b: Row): Promise<{ total: number; paid: number; balance: number; rooms: number; fnb: number }> {
-  const [payments, kots] = await Promise.all([store.list("payments", { filter: { booking_id: b.id } }), store.list("kots", { filter: { booking_id: b.id } })]);
+/** One extra on a booking (add-on or other charge), as saved in bookings.addons. */
+export interface Extra {
+  id?: string | null;
+  name: string;
+  qty: number;
+  per?: string;
+  price: number;
+  amount: number;
+  /** The day it was taken (yyyy-mm-dd); older extras have none. */
+  date?: string | null;
+}
+export function extrasOf(b: Row): Extra[] {
+  const raw = b.addons;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+    .map((x) => ({ id: (x.id as string) ?? null, name: String(x.name ?? "Extra"), qty: Number(x.qty) || 1, per: x.per ? String(x.per) : undefined, price: Number(x.price) || 0, amount: Number(x.amount) || 0, date: x.date ? String(x.date) : null }))
+    .filter((x) => x.amount !== 0);
+}
+/** Room charges only (bookings.total also holds the extras). */
+export function roomsAmount(b: Row): number {
   const nights = nightsBetween(b.check_in, b.check_out);
   const lines = roomLines(b);
-  const website = !!b.booking_ref;
-  const rooms = lines.length ? lines.reduce((s, l) => s + l.rate * l.rooms * nights, 0) : Number(website ? (b.room_amount ?? b.total) : b.total) || 0;
-  const tax = website ? Number(b.tax_amount ?? 0) : 0;
+  if (lines.length) return lines.reduce((s, l) => s + l.rate * l.rooms * nights, 0);
+  if (b.booking_ref && b.room_amount != null) return Number(b.room_amount) || 0;
+  return (Number(b.total) || 0) - (Number(b.addons_amount) || 0);
+}
+
+/** Same sums as the printed guest bill: rooms (+ GST on website bookings) + extras + food & drinks − payments. */
+export async function billFor(store: DataStore, b: Row): Promise<{ total: number; paid: number; balance: number; rooms: number; fnb: number; extras: number }> {
+  const [payments, kots] = await Promise.all([store.list("payments", { filter: { booking_id: b.id } }), store.list("kots", { filter: { booking_id: b.id } })]);
+  const rooms = roomsAmount(b);
+  const tax = b.booking_ref ? Number(b.tax_amount ?? 0) : 0;
+  const extras = extrasOf(b).reduce((s, x) => s + x.amount, 0);
   const fnb = kots.filter((k) => k.status !== "Cancelled").reduce((s, k) => s + (Number(k.amount) || 0), 0);
-  const total = rooms + tax + fnb;
+  const total = rooms + tax + extras + fnb;
   const paid = payments.reduce((s, p) => s + (Number(p.amount) || 0), 0);
-  return { total, paid, balance: total - paid, rooms: rooms + tax, fnb };
+  return { total, paid, balance: total - paid, rooms: rooms + tax, fnb, extras };
 }
 
 export interface CheckInInput {

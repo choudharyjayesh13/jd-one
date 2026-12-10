@@ -5,9 +5,10 @@
  * booking) and add-ons — minus the payments received. Print → "Save as PDF"
  * gives the PDF; WhatsApp sends the summary to the guest.
  */
+import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { IndianRupee, MessageCircle, Printer } from "lucide-react";
+import { IndianRupee, MessageCircle, Plus, Printer } from "lucide-react";
 import { useList, useRecord } from "@/core/ui/hooks";
 import { Loading, ErrorBox } from "@/core/ui/misc";
 import { Button } from "@/core/ui/Button";
@@ -17,6 +18,8 @@ import { newHref, viewHref } from "@/core/routes";
 import { nightsBetween } from "@/modules/customers/stats";
 import { roomLines } from "@/modules/rooms/occupancy";
 import { amountInWords } from "@/modules/vouchers/words";
+import { extrasOf, roomsAmount } from "@/modules/frontdesk/desk";
+import { AddExtrasDialog } from "./AddExtras";
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -56,7 +59,8 @@ export function GuestBill() {
 }
 
 function Bill({ id }: { id: string }) {
-  const { row: b, loading, error } = useRecord("bookings", id);
+  const { row: b, loading, error, reload } = useRecord("bookings", id);
+  const [adding, setAdding] = useState(false);
   const { row: unit } = useRecord("business-units", b?.business_unit_id ? String(b.business_unit_id) : null);
   const { rows: payments } = useList("payments", { filter: { booking_id: id } });
   const { rows: kots } = useList("kots", { filter: { booking_id: id } });
@@ -81,14 +85,20 @@ function Bill({ id }: { id: string }) {
         {
           label: `${Number(b.units ?? 1) || 1} × ${String(b.unit_type ?? "Room")}`,
           detail: `${String(b.meal_plan ?? "")} · ${nights} night${nights === 1 ? "" : "s"}`,
-          amount: Number(website ? (b.room_amount ?? b.total) : b.total) || 0,
+          amount: roomsAmount(b),
         },
       ];
+  // Day by day: food & drinks (by the day served) and extras (by the day taken).
   const fnb = kots
     .filter((k) => k.status !== "Cancelled" && Number(k.amount ?? 0) > 0)
-    .map((k) => ({ label: `Food & drinks · KOT ${String(k.kot_no ?? "")}`, detail: `${formatDate(String(k.created_at ?? "").slice(0, 10))} · ${String(k.items ?? "").split("\n")[0]}`, amount: Number(k.amount) || 0 }));
+    .map((k) => {
+      const day = String(k.served_on ?? String(k.created_at ?? "").slice(0, 10));
+      return { day, label: `Food & drinks · KOT ${String(k.kot_no ?? "")}`, detail: `${formatDate(day)} · ${String(k.items ?? "").split("\n").join(", ")}`, amount: Number(k.amount) || 0 };
+    });
+  const extras = extrasOf(b).map((x) => ({ day: String(x.date ?? b.check_in ?? ""), label: `${x.qty > 1 ? `${x.qty} × ` : ""}${x.name}`, detail: `${x.date ? formatDate(x.date) : "Extra"}${x.per && x.per !== "Booking" ? ` · per ${x.per.toLowerCase()}` : ""}${x.qty > 1 ? ` · ${formatMoney(x.price)} each` : ""}`, amount: x.amount }));
+  const daily = [...extras, ...fnb].sort((p, q) => p.day.localeCompare(q.day));
 
-  const charges = [...roomCharges, ...(tax > 0 ? [{ label: "GST", detail: "On room & meals", amount: tax }] : []), ...fnb];
+  const charges = [...roomCharges, ...(tax > 0 ? [{ label: "GST", detail: "On room & meals", amount: tax }] : []), ...daily];
   const totalCharges = charges.reduce((s, c) => s + c.amount, 0);
   const paid = payments.reduce((s, p) => s + Number(p.amount ?? 0), 0);
   const balance = totalCharges - paid;
@@ -120,6 +130,11 @@ function Bill({ id }: { id: string }) {
               Send to guest
             </Button>
           </a>
+        )}
+        {String(b.status) !== "Cancelled" && (
+          <Button icon={Plus} variant="secondary" onClick={() => setAdding(true)}>
+            Extras
+          </Button>
         )}
         {balance > 0 && (
           <Link href={newHref("payments", { booking_id: b.id, customer_id: b.customer_id, amount: balance })}>
@@ -228,6 +243,16 @@ function Bill({ id }: { id: string }) {
         </div>
         <p className="mt-6 text-center text-xs text-[#8C8273]">Thank you for staying with us · app.myjdgroup.com</p>
       </article>
+      {adding && (
+        <AddExtrasDialog
+          booking={b}
+          onClose={() => setAdding(false)}
+          onDone={() => {
+            setAdding(false);
+            void reload();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -10,7 +10,8 @@ import { useList } from "@/core/ui/hooks";
 import { Loading } from "@/core/ui/misc";
 import { useToast } from "@/core/ui/Toast";
 import { cn } from "@/core/ui/cn";
-import { formatMoney, todayISO } from "@/core/format";
+import { formatDate, formatMoney, todayISO } from "@/core/format";
+import { useGuestsOn } from "@/modules/fnb/guests";
 import { listHref } from "@/core/routes";
 import type { Row } from "@/core/schema/types";
 import { KOT_TYPES } from "./entity";
@@ -22,12 +23,12 @@ export function KotOrder() {
   const router = useRouter();
   const { toast } = useToast();
   const { rows: menu, loading } = useList("menu", { filter: { active: true } });
-  const { rows: bookings } = useList("bookings", { filter: { status: "Checked-in" } });
   const [cat, setCat] = useState<string>("");
   const [q, setQ] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
-  const [head, setHead] = useState({ order_type: "Table", table_or_room: "", guest_name: "", pax: "", booking_id: "", special_notes: "" });
+  const [head, setHead] = useState({ served_on: todayISO(), order_type: "Table", table_or_room: "", guest_name: "", pax: "", booking_id: "", special_notes: "" });
   const [saving, setSaving] = useState(false);
+  const { guests } = useGuestsOn(head.served_on, user.unitId);
 
   if (loading) return <Loading />;
   const cats = [...new Set(menu.map((m) => String(m.category)))];
@@ -41,18 +42,19 @@ export function KotOrder() {
       return ls.map((l) => (l.item_id === m.id ? { ...l, qty: l.qty + d } : l)).filter((l) => l.qty > 0);
     });
   const total = lines.reduce((s, l) => s + l.qty * l.rate, 0);
-  const inHouse = bookings.filter((b) => String(b.check_in) <= todayISO() && String(b.check_out) >= todayISO());
 
   const send = async () => {
     if (!lines.length) return toast("Add at least one dish", "error");
-    if (!head.table_or_room.trim() && head.order_type !== "Takeaway") return toast("Enter the table or room", "error");
+    if (!head.table_or_room.trim() && !head.booking_id && head.order_type !== "Takeaway") return toast("Enter the table or room", "error");
     setSaving(true);
     try {
       const unit = user.unitId ?? (menu[0]?.business_unit_id as string) ?? null;
-      const b = inHouse.find((x) => x.id === head.booking_id);
+      const g = guests.find((x) => x.booking.id === head.booking_id);
+      const b = g?.booking;
       await getStore().create("kots", {
         order_type: head.order_type,
-        table_or_room: head.table_or_room.trim() || null,
+        served_on: head.served_on || todayISO(),
+        table_or_room: head.table_or_room.trim() || g?.rooms || null,
         guest_name: head.guest_name.trim() || (b ? String(b.guest_name) : null),
         pax: head.pax ? Number(head.pax) : null,
         booking_id: head.booking_id || null,
@@ -109,16 +111,20 @@ export function KotOrder() {
 
       <aside className="space-y-3 lg:sticky lg:top-4 lg:self-start">
         <div className="space-y-2 rounded-2xl border border-line bg-white p-4 shadow-sm">
+          <label className="block text-xs font-medium text-slate-500">
+            Kis din ka order{head.served_on !== todayISO() ? ` · ${formatDate(head.served_on)}` : " · aaj"}
+            <input type="date" value={head.served_on} max={todayISO()} onChange={(e) => e.target.value && setHead({ ...head, served_on: e.target.value, booking_id: "" })} className={cn(input, "mt-1")} />
+          </label>
           <div className="grid grid-cols-2 gap-2">
             <select value={head.order_type} onChange={(e) => setHead({ ...head, order_type: e.target.value })} className={input}>{KOT_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
             <input value={head.table_or_room} onChange={(e) => setHead({ ...head, table_or_room: e.target.value })} placeholder="Table / room no." className={input} />
             <input value={head.guest_name} onChange={(e) => setHead({ ...head, guest_name: e.target.value })} placeholder="Guest name" className={input} />
             <input value={head.pax} onChange={(e) => setHead({ ...head, pax: e.target.value.replace(/\D/g, "") })} inputMode="numeric" placeholder="Guests (pax)" className={input} />
           </div>
-          {inHouse.length > 0 && (
-            <select value={head.booking_id} onChange={(e) => setHead({ ...head, booking_id: e.target.value })} className={input}>
-              <option value="">Not a room guest / walk-in</option>
-              {inHouse.map((b) => <option key={b.id} value={b.id}>{String(b.guest_name)} · {String(b.unit_type ?? "")}</option>)}
+          {guests.length > 0 && (
+            <select value={head.booking_id} onChange={(e) => { const g = guests.find((x) => x.booking.id === e.target.value); setHead({ ...head, booking_id: e.target.value, ...(g ? { order_type: "Room", table_or_room: g.rooms, guest_name: String(g.booking.guest_name ?? "") } : {}) }); }} className={input}>
+              <option value="">Bahar ka guest / walk-in (bill ke time chunenge)</option>
+              {guests.map((g) => <option key={String(g.booking.id)} value={String(g.booking.id)}>In-room dining · {g.label}</option>)}
             </select>
           )}
         </div>

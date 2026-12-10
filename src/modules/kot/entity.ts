@@ -2,6 +2,7 @@ import { ChefHat, Flame, BellRing, Utensils, ReceiptIndianRupee, QrCode, Package
 import { newHref } from "@/core/routes";
 import { KotListBanner } from "./KotOrder";
 import { defineEntity } from "@/core/schema/types";
+import { todayISO } from "@/core/format";
 
 export const KOT_TYPES = ["Table", "Room", "Camping", "Event", "Takeaway", "Staff meal"] as const;
 export const KOT_STATUSES = ["New", "Preparing", "Ready", "Served", "Billed", "Cancelled"] as const;
@@ -25,6 +26,7 @@ export const kots = defineEntity({
   listExtra: KotListBanner,
   fields: [
     { name: "kot_no", label: "KOT no.", type: "text", readOnly: true, help: "Given automatically when saved" },
+    { name: "served_on", label: "Served on", type: "date", default: todayISO, help: "The day the food was served (an earlier day is fine)" },
     { name: "order_type", label: "Order for", type: "select", options: KOT_TYPES, required: true, default: "Table" },
     { name: "table_or_room", label: "Table / room no.", type: "text", placeholder: "T3, Earth cottage, Tent 2…" },
     { name: "guest_name", label: "Guest name", type: "text" },
@@ -39,14 +41,17 @@ export const kots = defineEntity({
     { name: "business_unit_id", label: "Business unit", type: "relation", entity: "business-units", required: true },
     { name: "source", label: "Ordered from", type: "select", options: ["Staff", "Guest app"], default: "Staff", readOnly: true },
     { name: "printed_at", label: "Printed at", type: "datetime", readOnly: true },
+    { name: "bill_to", label: "Billed to", type: "select", options: ["Room", "Paid"], readOnly: true },
+    { name: "paid_mode", label: "Paid by", type: "text", readOnly: true },
   ],
-  listColumns: ["kot_no", "order_type", "table_or_room", "items", "status", "amount", "taken_by"],
+  listColumns: ["kot_no", "served_on", "order_type", "table_or_room", "items", "status", "amount", "taken_by"],
   hooks: {
     beforeSave(values, ctx, id) {
       const out = { ...values };
       if (!id && !out.taken_by && ctx.staffId) out.taken_by = ctx.staffId;
       if (out.status === "Served" && !out.served_at) out.served_at = new Date().toISOString();
       if (!id) delete out.kot_no; // database assigns KOT-1001, KOT-1002…
+      if (!id && !out.served_on) out.served_on = todayISO();
       return out;
     },
   },
@@ -66,7 +71,8 @@ export const kots = defineEntity({
       run: ({ navigate }) => navigate("/kot-print/") },
     { id: "ingredients", label: "Log ingredients used", icon: PackageMinus, visible: (r) => r.status !== "Cancelled",
       run: ({ record, navigate }) => navigate(newHref("stock-movements", { kot_id: record.id, direction: "Out", source: "KOT", business_unit_id: record.business_unit_id })) },
-    { id: "bill", label: "Bill", icon: ReceiptIndianRupee, visible: (r) => r.status === "Served",
-      form: { title: "Bill this KOT", fields: ["amount"], patch: { status: "Billed" }, submitLabel: "Save bill" } },
+    // In-room dining (room guest's bill) or pay now — /fb-billing/ asks which.
+    { id: "bill", label: "Bill karo", icon: ReceiptIndianRupee, variant: "primary", visible: (r) => r.status !== "Billed" && r.status !== "Cancelled",
+      run: ({ record, navigate }) => navigate(`/fb-billing/?kot=${String(record.id)}`) },
   ],
 });

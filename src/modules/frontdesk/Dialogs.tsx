@@ -313,7 +313,7 @@ export function CheckOutDialog({ booking, onClose, onDone }: { booking: Row; onC
   const user = useUser();
   const { toast } = useToast();
   const router = useRouter();
-  const [bill, setBill] = useState<{ total: number; paid: number; balance: number; rooms: number; fnb: number } | null>(null);
+  const [bill, setBill] = useState<{ total: number; paid: number; balance: number; rooms: number; fnb: number; extras: number } | null>(null);
   const [p, setP] = useState({ amount: 0, mode: "UPI", reference: "", leaveDue: false, note: "" });
   const [outAt, setOutAt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -349,6 +349,7 @@ export function CheckOutDialog({ booking, onClose, onDone }: { booking: Row; onC
           <dl className="divide-y divide-line rounded-lg border border-line text-sm">
             {[
               ["Rooms", formatMoney(bill.rooms)],
+              ["Extras", formatMoney(bill.extras)],
               ["Food & drinks", formatMoney(bill.fnb)],
               ["Total bill", formatMoney(bill.total)],
               ["Paid", formatMoney(bill.paid)],
