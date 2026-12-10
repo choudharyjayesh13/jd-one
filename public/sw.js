@@ -76,3 +76,38 @@ self.addEventListener("fetch", (event) => {
     }),
   );
 });
+
+// Phone alerts for the Chairman / Director (team report at 9 pm, late jobs …): supabase/functions/team-push.
+self.addEventListener("push", (event) => {
+  let d = {};
+  try {
+    d = event.data ? event.data.json() : {};
+  } catch {
+    d = { title: "JD One", body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(d.title || "JD One", {
+      body: d.body || "",
+      tag: d.tag,
+      icon: `${scopePath}icons/icon-192.png`,
+      badge: `${scopePath}icons/icon-192.png`,
+      data: { url: d.url || "/team/" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(((event.notification.data && event.notification.data.url) || "/team/").replace(/^\//, ""), self.registration.scope).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if ("focus" in c) {
+          c.navigate(url).catch(() => undefined);
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
+    }),
+  );
+});

@@ -31,6 +31,7 @@ import { pretty } from "@/modules/attendance/shifts";
 import { useHoldsPost, useIsPropertySupervisor } from "@/modules/night-audit/access";
 import { ago, isLate, minutesSince, timeLabel } from "./TaskButtons";
 import { teamDayReport, type PersonDay } from "./report";
+import { PhoneAlerts } from "./PhoneAlerts";
 
 /** No work in the app for this long while on duty = shown in red. */
 export const IDLE_MIN = 120;
@@ -194,6 +195,8 @@ export function TeamToday() {
           <Button icon={Plus} onClick={() => setAssignFor([])}>Kaam do</Button>
         </div>
       </div>
+
+      {access.full && <PhoneAlerts />}
 
       {/* Tiles */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
