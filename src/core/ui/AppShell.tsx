@@ -117,6 +117,8 @@ export function useMenu(): { dept: Department; modules: ModuleDef[] }[] {
           if (m.key === "room-chart") return roomChart.depts.includes(dept.id) || (!user.post && (moduleLevel("room-chart") ?? 0) >= 1);
           // Staff duties also holds Extra tasks (was Assign tasks): task givers see it too.
           if (m.key === "duties") return moduleVisible(m, user, supervisor) || supervisor || taskManager;
+          // HR → Team today: Chairman, Director, owner, and the Task manager / Property supervisor.
+          if (m.key === "team-today") return !!user.post || user.role === "owner" || supervisor || taskManager;
           if (m.key === "leads" || m.key === "pipeline" || m.key === "campaign-pipelines" || m.key === "meta-report") return canSeeLeads(user, salesSeat, m.key);
           if (m.key === "meta-sheet") return !!user.post;
           if (m.key === "salaries") return !!user.post || user.role === "owner";

@@ -29,6 +29,7 @@ import { shiftsForDay } from "@/modules/home/Roster";
 import { MyShifts } from "@/modules/my-day/MyShifts";
 import { dutiesFor } from "@/modules/home/Duties";
 import { MyEarnings } from "@/modules/salaries/MyEarnings";
+import { RunningFor, SelfLogButton, StartButton, isLate, timeLabel } from "@/modules/team/TaskButtons";
 import { greeting } from "@/core/ui/Welcome";
 import { TIMEZONE } from "@/core/format";
 import { ATTENDANCE_LABELS } from "@/modules/attendance/entity";
@@ -204,16 +205,20 @@ export function MyDay() {
   };
 
   const taskRow = (t: Row, showDue: boolean) => {
-    const overdue = t.due && String(t.due) < today;
+    const overdue = isLate(t, today, now);
     return (
-      <li key={t.id} className="flex items-center gap-4 rounded-xl border border-line px-4 py-3.5 transition hover:border-navy/20 hover:bg-slate-50">
-        <button type="button" onClick={() => markDone(t)} className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700" aria-label={`Complete ${t.title}`}>Complete</button>
+      <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line px-4 py-3.5 transition hover:border-navy/20 hover:bg-slate-50">
+        <span className="flex shrink-0 items-center gap-1.5">
+          <StartButton task={t} onStarted={() => void reloadTasks()} />
+          <button type="button" onClick={() => markDone(t)} className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700" aria-label={`Complete ${t.title}`}>Poora kiya</button>
+        </span>
         <Link href={viewHref("tasks", t.id)} className="min-w-0 flex-1">
           <span className="block font-medium text-navy">{String(t.title)}</span>
           <span className={cn("text-xs", overdue ? "font-medium text-red-600" : "text-slate-500")}>
-            {showDue ? (t.due ? `${overdue ? "Overdue · " : ""}due ${formatDate(t.due)}` : "No due date") + " · " : ""}
+            {showDue ? (t.due ? `${overdue ? "Late · " : ""}due ${formatDate(t.due)}${t.due_time ? ` by ${timeLabel(t.due_time)}` : ""}` : "No due date") + " · " : ""}
             {String(t.type ?? "Task")} · {Number(t.points ?? 1)} pt
           </span>
+          <RunningFor task={t} />
         </Link>
         <Badge value={t.priority} />
       </li>
@@ -277,6 +282,15 @@ export function MyDay() {
           {rosterRows[0]?.note ? <span className="text-xs text-slate-500">{String(rosterRows[0].note)}</span> : null}
         </div>
       </section>
+      {(user.post || user.role === "owner") && (
+        <Link href="/team/" className="flex items-center justify-between gap-3 rounded-2xl border border-[#d7aa60]/60 bg-[#faf5ea] px-5 py-4 transition hover:shadow-md">
+          <span>
+            <span className="block text-sm font-semibold text-navy">Team today</span>
+            <span className="block text-xs text-[#7a5a1f]">Kaun kya kar raha hai, kya hua, kya pending hai — live</span>
+          </span>
+          <span className="text-sm font-medium text-[#9a7128]">Kholo →</span>
+        </Link>
+      )}
       <LeaveNotice />
       <MyShifts me={me} profile={profile} />
       <MyEarnings me={me} profile={profile} pay={pay} />
@@ -304,15 +318,18 @@ export function MyDay() {
         <header className="flex flex-wrap items-center justify-between gap-2 px-5 pt-5 sm:px-6">
           <div>
             <h2 className="text-base font-semibold text-navy">My daily task sheet</h2>
-            <p className="text-xs text-slate-500">Your day every day — complete each job with a photo. Rest time is only for those who did Shift 1 well: on time, IN &amp; OUT marked, every Shift 1 job done.</p>
+            <p className="text-xs text-slate-500">Har kaam: <b>Shuru kiya</b> → kaam → photo → <b>Poora kiya</b>. Jo kaam kisi ne diya nahi, wo <b>Maine ye kiya</b> se daalo. Your day every day — complete each job with a photo. Rest time is only for those who did Shift 1 well: on time, IN &amp; OUT marked, every Shift 1 job done.</p>
             {duties.length > 0 && (
               <p className="mt-2 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[#d7aa60]/60 bg-[#faf5ea] px-3 py-1.5 text-xs text-[#7a5a1f]">
                 <b className="font-semibold">Today&apos;s duties:</b> {duties.map((c) => String(c.name)).join(" · ")} · close each job with a photo
               </p>
             )}
           </div>
+          <span className="flex flex-wrap items-center gap-2">
+          <SelfLogButton me={me} unitId={unitId} onCreated={(t) => { void reloadTasks(); setCompleting(t); }} />
           <span className="rounded-full bg-navy px-3 py-1 text-xs font-semibold text-white">
             {phase === "before" ? `Day starts ${pretty(shifts.s1[0])}` : phase === "shift1" ? "Now: Shift 1" : phase === "break" ? "Now: break (bath & personal work)" : phase === "shift2" ? "Now: Shift 2" : "Day finished"}
+          </span>
           </span>
         </header>
         <div className="grid gap-3 p-5 sm:p-6 md:grid-cols-3">
@@ -337,8 +354,18 @@ export function MyDay() {
                   {b.items.map((t) => (
                     <li key={t.id} className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
                       <span className="w-12 shrink-0 text-[11px] font-semibold tabular-nums text-slate-500">{String(t.routine_key ?? "").split("|")[0] ? pretty(String(t.routine_key).split("|")[0]) : "today"}</span>
-                      <span className={cn("min-w-0 flex-1 text-sm", t.status === "Done" ? "text-slate-400 line-through" : "text-navy")}>{String(t.title)}</span>
-                      {t.status === "Done" ? <span className="text-xs font-medium text-emerald-700">Done</span> : <button type="button" onClick={() => markDone(t)} className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white">Done</button>}
+                      <span className={cn("min-w-0 flex-1 text-sm", t.status === "Done" ? "text-slate-400 line-through" : "text-navy")}>
+                        {String(t.title)}
+                        {t.status !== "Done" && t.started_at ? <span className="ml-1.5 align-middle"><RunningFor task={t} /></span> : null}
+                      </span>
+                      {t.status === "Done" ? (
+                        <span className="text-xs font-medium text-emerald-700">Done</span>
+                      ) : (
+                        <span className="flex shrink-0 items-center gap-1">
+                          <StartButton task={t} small onStarted={() => void reloadTasks()} />
+                          <button type="button" onClick={() => markDone(t)} className="rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white">Poora kiya</button>
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>

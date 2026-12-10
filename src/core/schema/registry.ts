@@ -77,6 +77,7 @@ import { locationPings } from "@/modules/location/entity";
 import { meterReadings } from "@/modules/meter/entity";
 import { editRequests } from "@/modules/edit-requests/entity";
 import { homeCards, shiftChecklists, shiftRoster, staffDuties } from "@/modules/home/entity";
+import { activityFeed } from "@/modules/team/entity";
 
 export const entities: EntityDef[] = [
   businessUnits,
@@ -159,6 +160,7 @@ export const entities: EntityDef[] = [
   shiftRoster,
   shiftChecklists,
   staffDuties,
+  activityFeed,
 ];
 
 const byName = new Map(entities.map((e) => [e.name, e]));

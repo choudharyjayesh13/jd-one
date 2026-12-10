@@ -47,7 +47,7 @@ export function ExtraTasks({ openNew = 0 }: { openNew?: number }) {
   const postEmails = new Set(posts.filter((p) => (p.post === "chairman" || p.post === "director") && p.email).map((p) => String(p.email).toLowerCase()));
   const [picking, setPicking] = useState(false);
   const [open, setOpen] = useState(false);
-  const blank = { title: "", who: [] as string[], due: today, priority: "Medium", type: "Other", points: "1", notes: "" };
+  const blank = { title: "", who: [] as string[], due: today, time: "", priority: "Medium", type: "Other", points: "1", notes: "" };
   const [form, setForm] = useState(blank);
   const [busy, setBusy] = useState(false);
   const staff = staffRows.filter((s) => s.role !== "owner");
@@ -102,6 +102,7 @@ export function ExtraTasks({ openNew = 0 }: { openNew?: number }) {
           priority: form.priority,
           assigned_to: id,
           due: form.due || null,
+          due_time: form.time || null,
           status: "Open",
           points: Number(form.points) || 1,
           notes: [form.notes.trim(), `Given by ${user.name}`].filter(Boolean).join("\n"),
@@ -233,9 +234,12 @@ export function ExtraTasks({ openNew = 0 }: { openNew?: number }) {
             <Field label="What has to be done" required>
               <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Deep clean Cottage 3 before 2 pm" />
             </Field>
-            <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr_110px]">
+            <div className="grid gap-3 sm:grid-cols-[1fr_120px_auto_1fr_90px]">
               <Field label="By">
                 <Input type="date" value={form.due} min={today} onChange={(e) => setForm({ ...form, due: e.target.value })} />
+              </Field>
+              <Field label="By time">
+                <Input type="time" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
               </Field>
               <div>
                 <span className="mb-1 block text-sm font-medium text-navy">Priority</span>

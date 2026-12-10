@@ -32,7 +32,7 @@ async function stamp(src: CanvasImageSource & { width: number; height: number },
   return c.toDataURL("image/jpeg", 0.82);
 }
 
-export function CompleteTaskDialog({ task, personName, onClose, onDone }: { task: Row | null; personName: string; onClose: () => void; onDone: () => void }) {
+export function CompleteTaskDialog({ task, personName, onClose, onDone, doneBy = null, markedBy }: { task: Row | null; personName: string; onClose: () => void; onDone: () => void; /** Staff id of whoever pressed the button (saved as done_by). */ doneBy?: string | null; /** Name shown on the photo when someone marks it for another person. */ markedBy?: string }) {
   const { toast } = useToast();
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -46,6 +46,7 @@ export function CompleteTaskDialog({ task, personName, onClose, onDone }: { task
       `✓ ${personName}`,
       `${now.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })} · ${now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`,
       `${String(task?.title ?? "Task")} · The Udaisarovar`,
+      ...(markedBy && markedBy !== personName ? [`Checked & marked by ${markedBy}`] : []),
     ];
   };
 
@@ -79,7 +80,7 @@ export function CompleteTaskDialog({ task, personName, onClose, onDone }: { task
     if (!photo) return;
     setBusy(true);
     try {
-      await getStore().update("tasks", task.id, { status: "Done", completed_at: new Date().toISOString(), completion_photo: photo });
+      await getStore().update("tasks", task.id, { status: "Done", completed_at: new Date().toISOString(), completion_photo: photo, ...(doneBy ? { done_by: doneBy } : {}) });
       toast(`✅ Done: ${task.title} (+${Number(task.points ?? 1)} pt)`);
       stream?.getTracks().forEach((t) => t.stop());
       setStream(null); setPhoto(null);
