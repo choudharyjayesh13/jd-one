@@ -2,15 +2,20 @@
 /**
  * Month grid: rows = staff, columns = days. Tapping a cell cycles
  * blank → P → A → H → L → O (off) → blank and saves immediately.
- * Chairman / Director: tapping a cell opens the day instead – status, check-in and check-out time for any
- * date. The Director's changes go to the Chairman's "Director changes" list (database trigger).
+ * Chairman / Director / HR (anyone with Attendance "edit" access): tapping a cell opens the day instead –
+ * status, check-in and check-out time (and shift 2) for any date, e.g. when someone forgot to punch.
+ * "Check-out missing" lists everyone who checked in and never checked out, to add the time in one tap.
+ * The database works out the hours and Full / Half day, and the salary picks it up at once.
+ * The Director's changes go to the Chairman's "Director changes" list (database trigger).
  * Everyone who works here is listed, including group people (JD Group HQ), because everyone's salary runs on it.
  */
 import { useMemo, useState } from "react";
+import { AlertTriangle, Plus } from "lucide-react";
+import { moduleLevel } from "@/core/auth/access";
+import { computeSalaries, openPunch } from "@/modules/salaries/compute";
 import Link from "next/link";
 import { getStore } from "@/core/data";
 import { currentMonth, formatDate, formatMoney, formatMonth, monthRange, calendarTodayISO } from "@/core/format";
-import { computeSalaries } from "@/modules/salaries/compute";
 import { useUser } from "@/core/auth/AuthProvider";
 import { listHref } from "@/core/routes";
 import { Field, Input, Select, Textarea } from "@/core/ui/Input";
@@ -56,7 +61,13 @@ export function AttendanceGrid() {
   const dayList = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`);
 
   const [editing, setEditing] = useState<{ staff: Row; date: string } | null>(null);
-  const tap = (s: Row, date: string) => (user.post ? setEditing({ staff: s, date }) : void cycle(String(s.id), date));
+  // HR = anyone the Chairman gave Attendance "edit" (or full) access in Team access.
+  const canFix = !!user.post || user.role === "owner" || (moduleLevel("attendance") ?? 0) >= 2;
+  const tap = (s: Row, date: string) => (canFix ? setEditing({ staff: s, date }) : void cycle(String(s.id), date));
+  const visibleIds = new Set([...staff, ...hqStaff].map((s) => String(s.id)));
+  const missingOut = entries
+    .filter((e) => visibleIds.has(String(e.staff_id)) && openPunch(e) && String(e.date) < today)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const cycle = async (staffId: string, date: string) => {
     const existing = byKey.get(`${staffId}|${date}`);
     const next = CYCLE[(CYCLE.indexOf(String(existing?.status ?? "")) + 1) % CYCLE.length];
@@ -86,7 +97,7 @@ export function AttendanceGrid() {
         title="Attendance grid"
         subtitle={
           <>
-            {formatMonth(month)} · {user.post ? "tap a cell to set the day and its times." : "tap a cell to cycle P → A → H → L → O."}{" "}
+            {formatMonth(month)} · {canFix ? "tap a cell to set the day and its check-in / check-out times." : "tap a cell to cycle P → A → H → L → O."}{" "}
             <Link href={listHref("attendance")} className="underline">
               List view
             </Link>
@@ -108,6 +119,35 @@ export function AttendanceGrid() {
           </>
         }
       />
+      {canFix && missingOut.length > 0 && (
+        <section className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+            <AlertTriangle className="h-4 w-4" /> Check-out missing · {missingOut.length}
+          </h2>
+          <p className="mb-2 text-xs text-amber-800">Inhone check-in kiya par check-out nahi. Jab tak check-out nahi daloge, ye din salary mein nahi judega.</p>
+          <ul className="divide-y divide-amber-200">
+            {missingOut.map((e) => {
+              const s = allStaff.find((x) => x.id === e.staff_id);
+              if (!s) return null;
+              return (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <span>
+                    <b className="font-medium text-navy">{String(s.name)}</b>
+                    <span className="text-slate-600">
+                      {" "}
+                      · {formatDate(String(e.date))} · in {timeOf(e.checked_out_at ? e.shift2_in_at : e.checked_in_at) || "—"}
+                      {e.checked_out_at ? " (shift 2)" : ""}
+                    </span>
+                  </span>
+                  <Button size="sm" icon={Plus} onClick={() => setEditing({ staff: s, date: String(e.date) })}>
+                    Check-out daalo
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       <div className="mb-2 flex flex-wrap gap-3 text-xs text-slate-600">
         {ATTENDANCE_STATUSES.map((s) => (
           <span key={s} className="inline-flex items-center gap-1">
@@ -189,6 +229,7 @@ export function AttendanceGrid() {
           date={editing.date}
           entry={byKey.get(`${editing.staff.id}|${editing.date}`) ?? null}
           byStaffId={(user.staff?.id as string) ?? null}
+          byName={user.name}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -202,28 +243,58 @@ export function AttendanceGrid() {
 
 const timeOf = (iso: unknown) => (iso ? new Date(String(iso)).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }) : "");
 const stamp = (date: string, hhmm: string) => (hhmm ? new Date(`${date}T${hhmm}:00+05:30`).toISOString() : null);
+/** Out time on the same day, or the next day when it is earlier than the in time (night shift). */
+const outStamp = (date: string, inHHMM: string, outHHMM: string) => {
+  if (!outHHMM) return null;
+  const t = new Date(`${date}T${outHHMM}:00+05:30`);
+  if (inHHMM && outHHMM <= inHHMM) t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString();
+};
+const mins = (date: string, a: string, b: string) => {
+  const x = stamp(date, a), y = outStamp(date, a, b);
+  return x && y ? Math.max(0, Math.round((new Date(y).getTime() - new Date(x).getTime()) / 60000)) : 0;
+};
+const hm = (m: number) => `${Math.floor(m / 60)}h ${m % 60}m`;
 
-/** Chairman / Director: one person's day – status, check-in and check-out time – for any date. */
-function DayDialog({ staff, date, entry, byStaffId, onClose, onSaved }: { staff: Row; date: string; entry: Row | null; byStaffId: string | null; onClose: () => void; onSaved: () => void }) {
+/**
+ * Chairman / Director / HR: one person's day – status, check-in and check-out (and shift 2) – for any date.
+ * Hours and Full / Half day (8h+) are worked out by the database; the salary follows straight away.
+ */
+function DayDialog({ staff, date, entry, byStaffId, byName, onClose, onSaved }: { staff: Row; date: string; entry: Row | null; byStaffId: string | null; byName: string; onClose: () => void; onSaved: () => void }) {
   const { toast, confirm } = useToast();
   const [status, setStatus] = useState(String(entry?.status ?? "P"));
   const [inT, setInT] = useState(timeOf(entry?.checked_in_at));
   const [outT, setOutT] = useState(timeOf(entry?.checked_out_at));
-  const [remarks, setRemarks] = useState(String(entry?.remarks ?? ""));
+  const [in2, setIn2] = useState(timeOf(entry?.shift2_in_at));
+  const [out2, setOut2] = useState(timeOf(entry?.shift2_out_at));
+  const [two, setTwo] = useState(!!(entry?.shift2_in_at || entry?.shift2_out_at));
+  const [remarks, setRemarks] = useState(String(entry?.remarks ?? "").replace(/\s*\[(Fixed|Updated) by [^\]]*\]\s*$/, ""));
   const [busy, setBusy] = useState(false);
+  const working = status === "P" || status === "H";
+  const total = working ? mins(date, inT, outT) + (two ? mins(date, in2, out2) : 0) : 0;
+  const complete = working && !!inT && !!outT && (!two || !in2 || !!out2);
   const save = async (clear = false) => {
-    if (!clear && inT && outT && outT < inT && !(await confirm("Check-out is before check-in. Save anyway (night shift)?", "Save"))) return;
+    if (!clear && working && outT && !inT) return toast("Check-out ke saath check-in time bhi daalo", "error");
+    if (!clear && working && inT && outT && outT <= inT && !(await confirm(`Check-out ${outT} is before check-in ${inT}. Save it as the next morning (night shift)?`, "Save"))) return;
     setBusy(true);
     try {
       const store = getStore();
       if (clear) {
         if (entry) await store.remove("attendance", entry.id);
       } else {
-        const v = { status, checked_in_at: status === "P" || status === "H" ? stamp(date, inT) : null, checked_out_at: status === "P" || status === "H" ? stamp(date, outT) : null, remarks: remarks.trim() || null };
+        const tag = `[Fixed by ${byName} · ${new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" })}]`;
+        const v = {
+          status,
+          checked_in_at: working ? stamp(date, inT) : null,
+          checked_out_at: working ? outStamp(date, inT, outT) : null,
+          shift2_in_at: working && two ? stamp(date, in2) : null,
+          shift2_out_at: working && two ? outStamp(date, in2, out2) : null,
+          remarks: [remarks.trim(), tag].filter(Boolean).join(" "),
+        };
         if (entry) await store.update("attendance", entry.id, v);
         else await store.create("attendance", { staff_id: staff.id, date, created_by: byStaffId, ...v });
       }
-      toast(`${String(staff.name)} · ${formatDate(date)} saved`, "success");
+      toast(clear ? `${String(staff.name)} · ${formatDate(date)} cleared` : `${String(staff.name)} · ${formatDate(date)} saved${complete ? ` · ${hm(total)} · ${total >= 480 ? "Full day" : "Half day"} – salary updated` : ""}`, "success");
       onSaved();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -234,7 +305,7 @@ function DayDialog({ staff, date, entry, byStaffId, onClose, onSaved }: { staff:
   return (
     <Dialog open onClose={onClose} title={`${String(staff.name)} · ${formatDate(date)}`}>
       <div className="flex flex-col gap-4">
-        <Field label="Day">
+        <Field label="Day" plain>
           <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {ATTENDANCE_STATUSES.map((st) => (
               <button key={st} type="button" onClick={() => setStatus(st)} className={cn("rounded-lg border px-2 py-2 text-sm font-medium", status === st ? "border-navy bg-navy text-white" : "border-line bg-white text-navy")}>
@@ -243,19 +314,43 @@ function DayDialog({ staff, date, entry, byStaffId, onClose, onSaved }: { staff:
             ))}
           </div>
         </Field>
-        {(status === "P" || status === "H") && (
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Check-in time">
-              <Input type="time" value={inT} onChange={(e) => setInT(e.target.value)} />
-            </Field>
-            <Field label="Check-out time">
-              <Input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} />
-            </Field>
-          </div>
+        {working && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={two ? "Shift 1 · check-in" : "Check-in time"}>
+                <Input type="time" value={inT} onChange={(e) => setInT(e.target.value)} />
+              </Field>
+              <Field label={two ? "Shift 1 · check-out" : "Check-out time"}>
+                <Input type="time" value={outT} onChange={(e) => setOutT(e.target.value)} />
+              </Field>
+            </div>
+            {two ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Shift 2 · check-in">
+                  <Input type="time" value={in2} onChange={(e) => setIn2(e.target.value)} />
+                </Field>
+                <Field label="Shift 2 · check-out">
+                  <Input type="time" value={out2} onChange={(e) => setOut2(e.target.value)} />
+                </Field>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setTwo(true)} className="self-start text-xs text-[#9a7128] underline underline-offset-2">
+                + Break shift (shift 2 ka time bhi daalna hai)
+              </button>
+            )}
+            <p className={cn("rounded-lg px-3 py-2 text-sm", complete ? (total >= 480 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800") : "bg-slate-50 text-slate-600")}>
+              {complete
+                ? `${hm(total)} kaam · ${total >= 480 ? "Full day" : "Half day (8 ghante se kam)"} · salary mein judega`
+                : inT
+                  ? "Check-out time daalo – tabhi ye din salary mein judega"
+                  : "Check-in aur check-out time daalo"}
+            </p>
+          </>
         )}
         <Field label="Remark (optional)">
-          <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+          <Textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="e.g. Check-out bhool gaya, 7 baje gaya tha" />
         </Field>
+        <p className="text-[11px] text-slate-500">Save karne par likha jayega: “Fixed by {byName}”.</p>
         <div className="flex flex-wrap justify-between gap-2">
           {entry ? (
             <Button variant="secondary" disabled={busy} onClick={() => void save(true)}>
