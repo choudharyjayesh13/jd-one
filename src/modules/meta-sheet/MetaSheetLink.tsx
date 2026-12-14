@@ -223,6 +223,8 @@ export function MetaSheetLink() {
         </section>
       )}
 
+      <CampaignSheets copy={copy} />
+
       {/* Steps */}
       <section className="rounded-xl border border-line bg-white p-5">
         <h2 className="jd-serif text-xl font-semibold text-navy">Connect the sheet (one time, on a computer)</h2>
@@ -373,5 +375,58 @@ function PickSeat({ row, seatNo, staff, taken, onClose }: { row: Row; seatNo: nu
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/**
+ * More lead sheets, each tied to an own sales campaign (14 Dec 2026), e.g. "The Glass House Meta Leads"
+ * → THE GLASS HOUSE-ARVIND. Same script and steps as above; each sheet gets its own key.
+ */
+type CampaignSheet = { id: string; label: string | null; secret: string; total_in: number; last_in_at: string | null; last_out_at: string | null; campaign_id: string | null };
+function CampaignSheets({ copy }: { copy: (text: string, what: string) => Promise<void> }) {
+  const [links, setLinks] = useState<CampaignSheet[]>([]);
+  const [shown, setShown] = useState<string | null>(null);
+  const { rows: campaigns } = useList("sales-campaigns");
+  useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    void client
+      .from("sheet_links")
+      .select("id, label, secret, total_in, last_in_at, last_out_at, campaign_id")
+      .neq("id", "meta-leads")
+      .then(({ data }) => setLinks((data as CampaignSheet[]) ?? []));
+  }, []);
+  if (!links.length) return null;
+  return (
+    <section className="rounded-xl border border-line bg-white p-5">
+      <h2 className="jd-serif text-xl font-semibold text-navy">Campaign sheets</h2>
+      <p className="mt-1 text-sm text-slate-600">Other Meta lead sheets. Their leads go straight onto their campaign&apos;s board. Connect each one the same way as below (Copy script → Apps Script → JD One → Connect to JD One), with its own key.</p>
+      <div className="mt-4 divide-y divide-line rounded-lg border border-line">
+        {links.map((l) => {
+          const camp = campaigns.find((c) => c.id === l.campaign_id);
+          const live = !!(l.last_out_at || (l.last_in_at && l.total_in));
+          return (
+            <div key={l.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <div className="font-medium text-navy">{l.label ?? l.id}</div>
+                <div className="text-xs text-slate-500">
+                  Campaign: {String(camp?.name ?? "—")} · {l.total_in} leads in · {l.last_out_at ? `sheet connected, last sync ${formatDateTime(l.last_out_at)}` : "sheet not connected yet"}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={live && l.last_out_at ? "rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700" : "rounded-full bg-amber-50 px-2 py-0.5 text-xs text-amber-700"}>{l.last_out_at ? "Live" : "Waiting for the sheet"}</span>
+                <code className="rounded-md border border-line bg-slate-50 px-2 py-1 font-mono text-xs text-navy">{shown === l.id ? l.secret : "•".repeat(16)}</code>
+                <Button size="sm" variant="secondary" icon={shown === l.id ? EyeOff : Eye} onClick={() => setShown(shown === l.id ? null : l.id)}>
+                  {shown === l.id ? "Hide" : "Show"}
+                </Button>
+                <Button size="sm" variant="secondary" icon={Copy} onClick={() => void copy(l.secret, "Key")}>
+                  Copy key
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

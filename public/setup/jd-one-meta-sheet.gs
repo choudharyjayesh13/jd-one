@@ -1,5 +1,5 @@
 /**
- * JD One ↔ Meta leads sheet  (version 2 · 19 Nov 2026)
+ * JD One ↔ Meta leads sheet  (version 3 · 14 Dec 2026)
  *
  * Paste this whole file in the Google Sheet: Extensions → Apps Script → replace everything → Save.
  * Then reload the sheet and use the new "JD One" menu → "Connect to JD One" and paste the key
@@ -17,6 +17,9 @@
  *        columns (Stage / WhatsApp etc.) are never touched.
  *
  * The key is kept in this script's private settings, not in the sheet. Nothing here is secret.
+ * One script for every lead sheet: each sheet gets its own key in JD One (Sales → Meta sheet link),
+ * and a sheet tied to a campaign (e.g. The Glass House) puts its leads on that campaign's board.
+ * Version 3 also reads Meta's own form columns: whatsapp_number, what_type_of_stay…, check_in/out_date.
  */
 
 var JDONE_RPC = 'https://cyimbgjzxxxszjadxpgv.supabase.co/rest/v1/rpc/';
@@ -260,15 +263,16 @@ var MAP = {
   meta_id: function (h) { return h === 'id' || h === 'metaleadid' || h === 'leadid'; },
   created: function (h) { return h === 'createdtime' || h.indexOf('leadreceived') === 0; },
   name: function (h) { return h === 'fullname' || h === 'guestname' || h === 'name'; },
-  phone: function (h) { return h === 'phonenumber' || h.indexOf('phone') === 0; },
+  phone: function (h) { return h === 'phonenumber' || h.indexOf('phone') === 0 || h === 'whatsappnumber' || h === 'whatsappno'; },
   email: function (h) { return h === 'email'; },
   platform: function (h) { return h === 'platform'; },
   campaign: function (h) { return h === 'campaignname' || h === 'campaign'; },
   ad_name: function (h) { return h === 'adname'; },
-  with: function (h) { return h.indexOf('staywith') >= 0 || h === 'travellingwith'; },
+  with: function (h) { return h.indexOf('staywith') >= 0 || h === 'travellingwith' || h.indexOf('whattypeofstay') === 0; },
   occasion: function (h) { return h.indexOf('whatareyouplanning') === 0 || h === 'occasion'; },
   guests: function (h) { return h.indexOf('howmanyguests') === 0 || h === 'guests'; },
-  when: function (h) { return h.indexOf('whenareyou') === 0 || h === 'planningtovisit'; },
+  when: function (h) { return h.indexOf('whenareyou') === 0 || h === 'planningtovisit' || h === 'checkindate'; },
+  when_to: function (h) { return h === 'checkoutdate'; },
   package: function (h) { return h.indexOf('stayoption') >= 0 || h.indexOf('package') >= 0; },
   stage: function (h) { return h === 'leadstage' || h === 'stage'; },
   incharge: function (h) { return h === 'assignedto' || h === 'incharge'; },
@@ -304,6 +308,7 @@ function readTab_(sh) {
     var data = { tab: sh.getName() };
     Object.keys(col).forEach(function (f) { data[f] = clean_(f, v[col[f]]); });
     data.phone = phone10;
+    if (data.when_to) { data.when = (data.when ? data.when + ' → ' : '') + data.when_to; delete data.when_to; }
     rows.push({ key: data.meta_id || 'p:' + phone10, phone10: phone10, index: r - 1, data: data });
   }
   return { rows: rows, heads: heads, rawHeads: rawHeads, lastRow: lastRow };
@@ -316,7 +321,7 @@ function clean_(f, v) {
       : Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
   }
   var s = String(v === null || v === undefined ? '' : v).trim();
-  if (f === 'with' || f === 'occasion' || f === 'when' || f === 'package' || f === 'guests') {
+  if (f === 'with' || f === 'occasion' || f === 'when' || f === 'when_to' || f === 'package' || f === 'guests') {
     s = s.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}]/gu, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
     s = s.charAt(0).toUpperCase() + s.slice(1);
   }
