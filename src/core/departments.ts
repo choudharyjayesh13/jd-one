@@ -182,6 +182,7 @@ export const DEPARTMENTS: Department[] = [
     modules: [
       { key: "team-today", label: "Team today", href: "/team/" },
       { key: "staff", label: "Employees", entity: "staff", href: "/employees/" },
+      { key: "property-access", label: "Property access", href: "/property-access/" },
       { key: "leave", label: "Leave requests", href: "/leave/" },
       { key: "attendance", label: "Attendance", href: "/attendance/grid/" },
       { key: "roster", label: "Shift roster", href: "/roster/" },
@@ -257,7 +258,7 @@ export const ASSIGNABLE_DEPARTMENTS = DEPARTMENTS.filter((d) => !d.adminOnly && 
 export const HIDDEN_FOR_HOTEL = ["investors", "investments", "wallet-transactions", "business-units", "import-runs", "lead-stage-history", "attendance"];
 
 /** Modules whose pages decide access themselves (department reports follow the departments a person works in). */
-export const SELF_GUARDED_MODULES: readonly string[] = ["team-today", "dept-reports", "night-audit", "report-duty", "home-cards", "roster", "duties", "room-chart", "arrivals", "departures", "booking-chart", "staying", "checked-out", "leave", "live-location", "assign-tasks", "edit-approvals", "leads", "pipeline", "meta-report", "meta-sheet", "campaign-pipelines", "salaries"];
+export const SELF_GUARDED_MODULES: readonly string[] = ["team-today", "property-access", "dept-reports", "night-audit", "report-duty", "home-cards", "roster", "duties", "room-chart", "arrivals", "departures", "booking-chart", "staying", "checked-out", "leave", "live-location", "assign-tasks", "edit-approvals", "leads", "pipeline", "meta-report", "meta-sheet", "campaign-pipelines", "salaries"];
 
 export const moduleHref = (m: ModuleDef): string | null => (m.soon ? null : m.href ?? (m.entity ? `/${m.entity}/` : null));
 

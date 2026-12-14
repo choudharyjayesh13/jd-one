@@ -34,6 +34,7 @@ export const BRANDS: Brand[] = [
 /** JD Stays & Hospitality: the hotels, shown one by one after tapping the JD Stays card. */
 export const STAYS_PROPERTIES: Brand[] = [
   { id: "udaisarovar", name: "The Udaisarovar", tagline: "Lakeside resort · Udaipur", logo: "udaisarovar.webp", plate: "cover" },
+  { id: "glass-house", name: "The Glass House", tagline: "Penthouse stay · Udaipur", logo: "glasshouse.webp", plate: "cover" },
   { id: "artist-house", name: "The Artist House", tagline: "Hotel & club · Udaipur", logo: "artisthouse.webp", plate: "light" },
   { id: "belmonte-house", name: "The Belmonte House", tagline: "Boutique stay · Udaipur", logo: "belmonte.webp", plate: "light" },
   { id: "kirti-plaza", name: "Hotel Kirti Plaza", tagline: "Hotel · Chittorgarh", logo: null, initials: "KP", plate: "dark" },
@@ -49,3 +50,14 @@ export function findBrand(id: string | null): Brand | null {
 
 /** Remembered so the next screens (and the next visit) know which business the person chose. */
 export const BRAND_STORAGE_KEY = "jdone.brand";
+
+/** The business unit of a JD Stays property, matched by name ("The Glass House" ↔ unit "The Glass House"). */
+export function unitForBrand<T extends { name?: unknown; id?: unknown }>(brand: Brand, units: T[]): T | undefined {
+  const key = brand.name.toLowerCase().replace(/^(the|hotel)\s+/, "");
+  return units.find((u) => String(u.name ?? "").toLowerCase().includes(key));
+}
+export function brandForUnit(unit: { name?: unknown } | null | undefined): Brand | undefined {
+  if (!unit) return undefined;
+  const n = String(unit.name ?? "").toLowerCase();
+  return STAYS_PROPERTIES.find((b) => n.includes(b.name.toLowerCase().replace(/^(the|hotel)\s+/, "")));
+}

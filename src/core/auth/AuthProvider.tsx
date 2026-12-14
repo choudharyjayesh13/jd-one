@@ -11,7 +11,7 @@ import type { Role, Row } from "@/core/schema/types";
 import { getStore, getSupabaseClient, storeKind } from "@/core/data";
 import { hasPin, isUnlocked, markUnlocked, setPin as savePin, verifyPin } from "./pin";
 import { setCurrentAccess, type Post } from "./access";
-import { BRAND_STORAGE_KEY, STAYS_PROPERTIES } from "./brands";
+import { BRAND_STORAGE_KEY, STAYS_PROPERTIES, unitForBrand } from "./brands";
 import { loadBusinessDay } from "@/core/businessDate";
 
 export interface AuthUser {
@@ -27,6 +27,10 @@ export interface AuthUser {
   post: Post | null;
   /** Team access: module key → level (0–3); null when not set up yet (old role rules apply). */
   access: Record<string, number> | null;
+  /** Properties (business unit ids) this person may sign in to; null = every property (Chairman, Director, owner). */
+  properties?: string[] | null;
+  /** Set when the property chosen at sign-in is not one of theirs: the app shows "no access" with a way out. */
+  blockedProperty?: string | null;
 }
 
 /** Supabase: signed in, but not (yet) a staff member — waiting for approval. */
@@ -132,15 +136,21 @@ async function scopeToLoginProperty(user: AuthUser): Promise<AuthUser> {
   } catch {
     /* no storage */
   }
+  // Property access (HR → Property access): the Chairman, the Director and the owner open every property.
+  const everywhere = !!user.post || user.role === "owner" || !user.staff;
+  const own = user.staff?.business_unit_id ? [String(user.staff.business_unit_id)] : [];
+  const listed = Array.isArray(user.staff?.property_ids) ? (user.staff?.property_ids as unknown[]).map(String) : [];
+  const properties = everywhere ? null : [...new Set([...listed, ...(listed.length ? [] : own)])];
   const brand = STAYS_PROPERTIES.find((b) => b.id === brandId);
-  if (!brand) return user;
-  const key = brand.name.toLowerCase().replace(/^(the|hotel)\s+/, "");
+  if (!brand) return { ...user, properties };
   try {
     const units = await getStore().list("business-units");
-    const unit = units.find((u) => String(u.name ?? "").toLowerCase().includes(key));
-    return unit ? { ...user, unitId: String(unit.id) } : user;
+    const unit = unitForBrand(brand, units);
+    if (!unit) return { ...user, properties };
+    if (properties && !properties.includes(String(unit.id))) return { ...user, properties, unitId: String(unit.id), blockedProperty: brand.name };
+    return { ...user, properties, unitId: String(unit.id) };
   } catch {
-    return user;
+    return { ...user, properties };
   }
 }
 

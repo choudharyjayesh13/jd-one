@@ -7,6 +7,7 @@
  * planned ("soon") modules are left out until they are built.
  */
 import { JdAssistant } from "@/modules/jd-assistant/JdAssistant";
+import { PropertyMenu } from "@/core/ui/PropertySwitch";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -119,6 +120,8 @@ export function useMenu(): { dept: Department; modules: ModuleDef[] }[] {
           if (m.key === "duties") return moduleVisible(m, user, supervisor) || supervisor || taskManager;
           // HR → Team today: Chairman, Director, owner, and the Task manager / Property supervisor.
           if (m.key === "team-today") return !!user.post || user.role === "owner" || supervisor || taskManager;
+          // HR → Property access: Chairman, Director, and HR (Team access "edit" on Property access).
+          if (m.key === "property-access") return !!user.post || user.role === "owner" || (moduleLevel("property-access") ?? 0) >= 2;
           if (m.key === "leads" || m.key === "pipeline" || m.key === "campaign-pipelines" || m.key === "meta-report") return canSeeLeads(user, salesSeat, m.key);
           if (m.key === "meta-sheet") return !!user.post;
           if (m.key === "salaries") return !!user.post || user.role === "owner";
@@ -335,16 +338,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </button>
           <Wordmark />
         </div>
-        <div className="hidden items-center gap-3 md:flex">
-          {property.logo && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={`${BASE}/brands/${property.logo}`} alt="" className={cn("h-8 w-8 rounded-full", property.plate === "light" ? "border border-[#e7e1d5] bg-white object-contain p-1" : "object-cover")} />
-          )}
-          <span className="flex flex-col">
-            <span className="jd-serif text-[15px] font-semibold uppercase leading-tight tracking-[0.16em] text-[#17140f]">{property.name}</span>
-            <span className="text-[10px] uppercase leading-tight tracking-[0.26em] text-[#9a7128]">JD Stays &amp; Hospitality</span>
-          </span>
-        </div>
+        <PropertyMenu property={property} />
         <div className="flex items-center gap-1 sm:gap-3">
           {user.post === "chairman" && (
             <Link href="/director-changes/" aria-label={`${badges["director-changes"] ?? 0} new Director changes`} className="relative flex h-11 w-11 items-center justify-center rounded-full border border-[#e7e1d5] text-[#17140f] hover:bg-[#17140f]/[0.04]">

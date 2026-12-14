@@ -5,6 +5,7 @@
  * notice instead of its content (the menu already hides it; this covers links).
  */
 import { useEffect, type ReactNode } from "react";
+import { PropertyBlocked } from "@/core/ui/PropertySwitch";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/core/auth/AuthProvider";
 import { moduleLevel } from "@/core/auth/access";
@@ -38,6 +39,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         <Loading label="Opening JD One…" />
       </div>
     );
+  if (user.blockedProperty) return <PropertyBlocked />;
   const key = moduleForPath(pathname);
   const blocked = key !== null && !SELF_GUARDED_MODULES.includes(key) && moduleLevel(key) === 0;
   return (

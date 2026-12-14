@@ -36,6 +36,7 @@ export const staff = defineEntity({
     { name: "auth_user_id", label: "Login user id", type: "text", help: "Supabase Auth user id (shared mode). Leave blank in local mode." },
     { name: "notes", label: "Notes", type: "textarea" },
     { name: "duties_on", label: "Duties in My Day", type: "boolean", default: true, readOnly: true, help: "Switched on/off in HR → Staff duties." },
+    { name: "property_ids", label: "Properties", type: "multiselect", options: [], hidden: true, readOnly: true },
     { name: "on_roster", label: "On shift roster", type: "boolean", default: true, readOnly: true, help: "Switched on/off by the Chairman / Director (HR → Shift roster → Who is on the roster). Off = follows the usual shifts below." },
     { name: "shift1_start", label: "Shift 1 starts", type: "text", default: "07:00", placeholder: "07:00" },
     { name: "shift1_end", label: "Shift 1 ends", type: "text", default: "13:00", placeholder: "13:00" },
